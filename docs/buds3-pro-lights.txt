@@ -79,6 +79,8 @@ The editor only targets lighting command 8E. Other available test commands
 are touch-settings 90, manager identification 88 and firmware reads 24/28; no reset/FOTA opcode sweep.
 
 Update compatibility
+The maintained fork and Blacksmith builds are now under Strworks:
+https://github.com/Strworks/Gadgetbridge-buds3-lights
 Package ID remains nodomain.freeyourgadget.gadgetbridge.buds3lights.
 The signing key is the same one used for build 4. Version code increases.
 Install the new APK over build 4, keeping application data and pairings.

@@ -48,7 +48,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p baseline
-          gh release download buds3-lights-4 --pattern Gadgetbridge-buds3-lights.apk --dir baseline
+          gh release download buds3-lights-4 --repo PowerRanger2130/Gadgetbridge-buds3-lights --pattern Gadgetbridge-buds3-lights.apk --dir baseline
           docker run --rm --entrypoint /bin/bash \
             -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
             codeberg.org/freeyourgadget/android-fdroid-tools@sha256:344343fcf5ff939842b4ea36597a693f036dbe4c6fea787b8c97263877edf8ed \
