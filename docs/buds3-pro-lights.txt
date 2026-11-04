@@ -51,7 +51,9 @@ Open Buds3 Pro settings > Blade lights > Light debugger and packet capture.
 - Mark a manual gesture, physical LEDs ON/OFF, firmware and wearing/case notes.
 - Preview custom 8E packets, including their calculated length and CRC.
 - Try payload presets, empty or multi-byte payloads, all byte values, and
-  request 00 versus response 20 header variants. These are hypotheses.
+  request 00 versus response 10, each with sequence 00/40/80/C0.
+  Header bit 20 means fragmentation, so the editor does not send it.
+  Sending alternate headers remains an experiment.
 - Run repeated ON, OFF then ON, style then ON, ON then style, and
   OFF/style/ON sequences with adjustable spacing.
 - Sweep 8E values 00..0F or the complete 00..FF range. Full sweeps use at
@@ -59,7 +61,13 @@ Open Buds3 Pro settings > Blade lights > Light debugger and packet capture.
   report stops a run by default; that stop condition can be disabled.
 - Try Samsung/other-Android manager identification at 88 before ON, using
   the phone SDK value. This is a documented handshake experiment.
+- Optionally rotate outgoing sequence bits within a paced run. This is an
+  experiment, not a connection-wide sequence implementation.
+- Try basic status/version acknowledgements 60/61/68, then Samsung manager
+  identification and ON. Samsung sends these ACKs; whether they affect ON
+  support is unknown. This explicit experiment is not automatic on connect.
 - Query firmware/build information with existing read commands 24 and 28.
+  Decode the two firmware versions from incoming VERSION_INFO_LONG 68.
 - Copy, share, or save the report. Capture is bounded to 1200 entries and
   180000 characters, lives in memory, and reports dropped entries. Export
   it before the app process ends. Reports include raw device payloads.
@@ -67,6 +75,20 @@ Open Buds3 Pro settings > Blade lights > Light debugger and packet capture.
   pending experiment steps. Already queued frames cannot be recalled.
 - Debug requests snapshot their options rather than reading a mutable
   command preference when an asynchronous intent eventually arrives.
+
+Capture-driven decoder correction
+The user confirmed that the captured ON event came from a manual pinch.
+Their app ON commands received same-ID responses with payload 00; these
+responses do not establish physical illumination or a working ON command.
+Header top bits 40/80 form a rolling sequence field. Bit 10 identifies a
+response and bit 20 fragmentation. The previous decoder incorrectly treated
+all nonzero headers as responses. This update accepts normal light reports
+with any sequence value and separates same-ID responses from notifications.
+It also fixes the stop-on-ON experiment condition for those notifications.
+The captured firmware is R630XXU0AZG2 for both version fields; this update
+decodes it rather than displaying N/A. No firmware value is guessed.
+Regression fixtures contain only light packets and the firmware packet,
+not the full device capture or its identifying raw payloads.
 
 Useful first capture
 1. Clear capture, then mark that you are about to pinch and hold.
@@ -76,17 +98,20 @@ Useful first capture
    observations, device reports, ACKs and submitted commands.
 Keep both earbuds outside your ears and above 30% battery for the first run.
 The editor only targets lighting command 8E. Other available test commands
-are touch-settings 90, manager identification 88 and firmware reads 24/28; no reset/FOTA opcode sweep.
+are touch-settings 90, manager identification 88, firmware reads 24/28 and
+fixed response-only status/version ACKs 60/61/68. There is no reset/FOTA
+opcode sweep.
 
 Update compatibility
 The maintained fork and Blacksmith builds are now under Strworks:
 https://github.com/Strworks/Gadgetbridge-buds3-lights
 Package ID remains nodomain.freeyourgadget.gadgetbridge.buds3lights.
-The signing key is the same one used for build 4. Version code increases.
-Install the new APK over build 4, keeping application data and pairings.
+The signing key is the same one used for personal build 4 and Strworks
+build 1, version code 18667. Version code increases. Install the new APK
+over the existing app, keeping application data and pairings.
 The release contains upgrade-compatibility.json. Publication is blocked
 unless signatures verify, certificate/package match the exact delivered
-build 4 APK, minimum Android version does not rise, native ABI is ARM64,
+Strworks build 1 APK, minimum Android version does not rise, native ABI is ARM64,
 and the new version code is greater. The APK file hash changes normally.
 Phone installation is not claimed by this package-compatibility check.
 
@@ -109,3 +134,10 @@ https://github.com/timschneeb/GalaxyBudsClient/blob/master/GalaxyBudsClient/Mess
 Samsung Manager 8.5.26070351 f8.C0817H independently uses command 88 with
 payload 01, device-type 01/02, Android SDK. Generic replies are 51 and 42,
 not an assumed command 00. ACK parameters are distinct from result codes.
+
+Header encoding reference
+https://github.com/timschneeb/GalaxyBudsClient/blob/master/GalaxyBudsClient/Message/SppMessage.cs
+Samsung Manager f8.C0823a.e encodes response bit 10 and fragment bit 20.
+Its VERSION_INFO_LONG parser reads two revision bytes and two 20-byte
+ASCII version fields. Samsung d8.k sends response 00 on IDs 60/61/68,
+with a feature-dependent extended payload possible for 61.

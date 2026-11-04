@@ -1,0 +1,7 @@
+{
+  "off_notification_seq2": "FD 04 80 8E 00 97 38 DD",
+  "on_notification_seq1": "FD 04 40 8E 01 B6 28 DD",
+  "on_response_seq2": "FD 04 90 8E 00 97 38 DD",
+  "on_response_seq3": "FD 04 D0 8E 00 97 38 DD",
+  "firmware_seq1": "FD 2F 40 68 02 02 52 36 33 30 58 58 55 30 41 5A 47 32 00 00 00 00 00 00 00 00 52 36 33 30 58 58 55 30 41 5A 47 32 00 00 00 00 00 00 00 00 00 00 BA BB DD"
+}

@@ -21,6 +21,10 @@ public final class Buds3LightDiagnostics {
     public static final String CANCEL = "buds3_debug_cancel";
     public static final String PAYLOAD = "buds3_debug_payload";
     public static final String FLAGS = "buds3_debug_flags";
+    public static final int RESPONSE = 0x10;
+    public static final int FRAGMENT = 0x20;
+    public static final int SEQUENCE = 0xc0;
+    public static final String ROTATE = "buds3_debug_rotate_sequence";
     public static final String REPEAT = "buds3_debug_repeat";
     public static final String SDK = "buds3_debug_sdk";
     public static final String STOP_ON = "buds3_debug_stop_on";
@@ -44,6 +48,7 @@ public final class Buds3LightDiagnostics {
     private boolean capturing = true;
     private long revision, onReportCount;
     private String lastTx = "none", lastLight = "none", previousLight = "none", lastReply = "none";
+    private String lastNotification = "none";
     private byte[] lastLightPayload;
 
     public synchronized void setCapturing(final boolean enabled) {
@@ -63,6 +68,7 @@ public final class Buds3LightDiagnostics {
         characters = dropped = rxFrames = rxChunks = queued = invalid = 0;
         lastTx = lastLight = previousLight = lastReply = "none";
         lastLightPayload = null;
+        lastNotification = "none";
         note("Capture cleared. No command sent.");
     }
 
@@ -82,23 +88,24 @@ public final class Buds3LightDiagnostics {
 
     public synchronized void queued(final byte[] frame, final String label) {
         queued++;
-        lastTx = describe(frame);
+        lastTx = describe(frame, false);
         append("TX QUEUED " + label + " | " + lastTx);
     }
 
     public synchronized void received(final byte[] frame) {
-        final String description = describe(frame);
+        final String description = describe(frame, true);
         final int command = frame[3] & 255;
         final byte[] payload = Arrays.copyOfRange(frame, 4, frame.length - 3);
         if (command == 0x8e) {
             previousLight = lastLight;
             lastLight = description;
             lastLightPayload = payload;
-            if (frame[2] == 0 && payload.length == 1 && payload[0] == 1) {
-                onReportCount++;
+            if (isNotification(frame) && payload.length == 1) {
+                lastNotification = description;
+                if (payload[0] == 1) onReportCount++;
             }
         }
-        if ((frame[2] & 0x20) != 0 || command == 0x51 || command == 0x42) lastReply = description;
+        if (isResponse(frame) || command == 0x51 || command == 0x42) lastReply = description;
         if (capturing) {
             rxFrames++;
             append("RX FRAME " + description);
@@ -125,8 +132,10 @@ public final class Buds3LightDiagnostics {
                 + "; rejected=" + invalid + "; TX queued=" + queued
                 + "; older entries dropped=" + dropped + "\n"
                 + "TX QUEUED means submitted to the Bluetooth queue, not confirmed illumination.\n"
-                + "Response/ACK frames are not accepted as proof of LED state.\n"
+                + "Header bits 40/80 are a rolling sequence; 10=response; 20=fragment.\n"
+                + "Response values and submitted commands do not prove LED illumination.\n"
                 + "Last TX: " + lastTx + "\nLast lighting RX: " + lastLight
+                + "\nLast lighting notification: " + lastNotification
                 + "\nPrevious lighting RX: " + previousLight
                 + "\nLast response: " + lastReply + "\n\n" + String.join("\n", entries);
     }
@@ -151,10 +160,17 @@ public final class Buds3LightDiagnostics {
     }
 
     public static byte[] frame(final int command, final byte[] payload, final int flags) {
-        if (command != 0x8e && command != 0x90 && command != 0x24 && command != 0x28 && command != 0x88) {
+        if (command != 0x8e && command != 0x90 && command != 0x24 && command != 0x28 && command != 0x88
+                && command != 0x60 && command != 0x61 && command != 0x68) {
             throw new IllegalArgumentException("Only lighting, touch settings and firmware-read commands are supported.");
         }
-        if (flags != 0 && flags != 0x20) throw new IllegalArgumentException("Use request 00 or response 20 flags.");
+        if ((flags & ~(SEQUENCE | RESPONSE)) != 0) {
+            throw new IllegalArgumentException("Use request 00 or response 10, optionally with sequence bits 40/80. Fragment 20 is not a response.");
+        }
+        if ((command == 0x60 || command == 0x61 || command == 0x68)
+                && ((flags & RESPONSE) == 0 || payload.length != 1 || payload[0] != 0)) {
+            throw new IllegalArgumentException("Status/version commands are acknowledgement-only: response 10 with payload 00.");
+        }
         if ((command == 0x88 && (payload.length != 3 || payload[0] != 1 || (payload[1] != 1 && payload[1] != 2)))
                 || payload.length > 32 || (command == 0x90 && payload.length != 10)
                 || ((command == 0x24 || command == 0x28) && payload.length != 0)) {
@@ -173,21 +189,30 @@ public final class Buds3LightDiagnostics {
         return frame;
     }
 
-    private static String describe(final byte[] frame) {
+    public static boolean isResponse(final byte[] frame) { return (frame[2] & RESPONSE) != 0; }
+    public static boolean isNotification(final byte[] frame) { return (frame[2] & 0x3c) == 0; }
+    public static int sequence(final byte[] frame) { return (frame[2] & SEQUENCE) >>> 6; }
+
+    private static String describe(final byte[] frame, final boolean incoming) {
         final int id = frame[3] & 255;
         final byte[] payload = Arrays.copyOfRange(frame, 4, frame.length - 3);
         String detail = "";
         if (id == 0x8e && payload.length == 1) {
             final int state = payload[0] & 255;
-            detail = frame[2] != 0 ? " response, meaning unverified" : state == 0 ? " lighting OFF"
-                    : state == 1 ? " lighting ON report" : state == 2 || state == 3 ? " low-battery report" : " unknown lighting value";
+            if (!incoming) detail = " lighting command candidate; physical result unknown";
+            else if (isResponse(frame)) detail = " lighting response value, meaning unverified; not a state notification";
+            else if (!isNotification(frame)) detail = " fragmented/reserved lighting frame, unverified";
+            else detail = state == 0 ? " lighting OFF notification" : state == 1 ? " lighting ON notification"
+                    : state == 2 || state == 3 ? " low-battery notification" : " unknown lighting value";
         } else if (id == 0x51 && payload.length >= 2) {
             detail = String.format(Locale.ROOT, " RESP command=%02X result=%02X", payload[0] & 255, payload[1] & 255);
         } else if (id == 0x42 && payload.length >= 1) {
             detail = String.format(Locale.ROOT, " ACK command=%02X parameters=[%s]", payload[0] & 255,
                     hex(Arrays.copyOfRange(payload, 1, payload.length)));
         }
-        return String.format(Locale.ROOT, "id=%02X flags=%02X payload=[%s]%s | %s", id, frame[2] & 255, hex(payload), detail, hex(frame));
+        return String.format(Locale.ROOT, "id=%02X header=%02X seq=%d type=%s fragment=%s payload=[%s]%s | %s", id,
+                frame[2] & 255, sequence(frame), isResponse(frame) ? "response" : "request/notification",
+                (frame[2] & FRAGMENT) != 0, hex(payload), detail, hex(frame));
     }
 
     /** RFCOMM is a stream: one read may contain half a frame or several frames. */

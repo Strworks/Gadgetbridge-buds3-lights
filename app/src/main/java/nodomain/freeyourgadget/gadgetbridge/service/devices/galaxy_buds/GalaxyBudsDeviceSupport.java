@@ -116,6 +116,14 @@ public class GalaxyBudsDeviceSupport extends AbstractHeadphoneSerialDeviceSuppor
                 case "sweep_all":
                     for (int i = 0; i <= 255; i++) frames.add(Buds3LightDiagnostics.frame(0x8e, new byte[]{(byte) i}, 0));
                     break;
+                case "ack_manager_on":
+                    frames.add(Buds3LightDiagnostics.frame(0x60, new byte[]{0}, Buds3LightDiagnostics.RESPONSE));
+                    frames.add(Buds3LightDiagnostics.frame(0x61, new byte[]{0}, Buds3LightDiagnostics.RESPONSE));
+                    frames.add(Buds3LightDiagnostics.frame(0x68, new byte[]{0}, Buds3LightDiagnostics.RESPONSE));
+                    frames.add(Buds3LightDiagnostics.frame(0x88, new byte[]{1, 1,
+                            (byte) Math.max(1, Math.min(255, request.getInt(Buds3LightDiagnostics.SDK, 35)))}, 0));
+                    frames.add(on);
+                    break;
                 case "manager_samsung":
                 case "manager_other":
                     final int sdk = Math.max(1, Math.min(255, request.getInt(Buds3LightDiagnostics.SDK, 35)));
@@ -134,9 +142,13 @@ public class GalaxyBudsDeviceSupport extends AbstractHeadphoneSerialDeviceSuppor
             experimentOnReports = diagnostics().onReportCount();
             stopOnReport = request.getBoolean(Buds3LightDiagnostics.STOP_ON, true);
             debugRunning = true;
-            diagnostics().note("Experiment " + experiment + ", " + frames.size() + " frames, " + delay + " ms spacing. Stop on ON report: " + stopOnReport);
+            diagnostics().note("Experiment " + experiment + ", " + frames.size() + " frames, " + delay + " ms spacing. Stop on ON report: " + stopOnReport
+                    + "; rotate outgoing sequence: " + request.getBoolean(Buds3LightDiagnostics.ROTATE, false));
             for (int i = 0; i < frames.size(); i++) {
-                final byte[] frame = frames.get(i);
+                final byte[] frame = frames.get(i).clone();
+                if (request.getBoolean(Buds3LightDiagnostics.ROTATE, false)) {
+                    frame[2] = (byte) ((frame[2] & ~Buds3LightDiagnostics.SEQUENCE) | ((i & 3) << 6));
+                }
                 final int step = i + 1;
                 debugHandler.postDelayed(() -> {
                     if (generation != debugGeneration.get()) return;

@@ -15,7 +15,7 @@ parser.add_argument('--build-tools', required=True, type=Path)
 args = parser.parse_args()
 EXPECTED_PACKAGE = 'nodomain.freeyourgadget.gadgetbridge.buds3lights'
 EXPECTED_CERT = 'f144f5741ebaa4297cabe42523b19c184072e187a1195b28671e4cf92d2564e6'
-BASELINE_SHA256 = '132bcbbf9f1ef444229f2006abfe38b28d4f7e9c160667ebe09033e4df4c4813'
+BASELINE_SHA256 = '54ee1699d94a6763733b73bd61d6c20c80d701bd24a430d3f5c7bee4a6a7a218'
 
 def inspect(apk):
     certs = subprocess.run([str(args.build_tools / 'apksigner'), 'verify', '--print-certs', str(apk)],
@@ -40,7 +40,7 @@ def inspect(apk):
 
 previous, new = inspect(args.previous), inspect(args.new)
 if previous['sha256'] != BASELINE_SHA256:
-    raise SystemExit('Previous APK is not the exact delivered build 4 baseline')
+    raise SystemExit('Previous APK is not the exact delivered Strworks build 1 baseline, version code 18667')
 if new['version_code'] <= previous['version_code']:
     raise SystemExit('New APK version code must increase')
 if new['native_abis'] != ['arm64-v8a']:

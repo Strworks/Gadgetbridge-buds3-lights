@@ -191,7 +191,8 @@ public class GalaxyBudsProtocol extends GBDeviceProtocol {
             diagnostics.received(frame);
             try {
                 final GBDeviceEvent[] decoded = frame[3] == buds3_lighting_sync
-                        ? decodeBladeLights(frame) : decodePacket(frame);
+                        ? decodeBladeLights(frame) : (frame[3] & 255) == 0x68
+                        ? decodeBuds3Firmware(frame) : decodePacket(frame);
                 if (decoded != null) events.addAll(Arrays.asList(decoded));
             } catch (RuntimeException exception) {
                 diagnostics.invalid("Decoder: " + exception.getClass().getSimpleName());
@@ -255,11 +256,38 @@ public class GalaxyBudsProtocol extends GBDeviceProtocol {
         return devEvts.toArray(new GBDeviceEvent[devEvts.size()]);
     }
 
+    private GBDeviceEvent[] decodeBuds3Firmware(final byte[] frame) {
+        // VERSION_INFO_LONG: two revision bytes, two 20-byte ASCII version
+        // fields, then two feature bytes. Layout confirmed in Samsung's parser.
+        if (frame.length != 51 || (frame[2] & 0x2c) != 0) {
+            return new GBDeviceEvent[0];
+        }
+        final String first = buds3VersionField(frame, 6);
+        final String second = buds3VersionField(frame, 26);
+        if (first == null || second == null) return new GBDeviceEvent[0];
+        final GBDeviceEventVersionInfo version = new GBDeviceEventVersionInfo();
+        version.fwVersion = first;
+        version.fwVersion2 = second;
+        version.hwVersion = null;
+        isFirstExchange = false;
+        return new GBDeviceEvent[]{version};
+    }
+
+    private String buds3VersionField(final byte[] frame, final int offset) {
+        int end = offset;
+        while (end < offset + 20 && frame[end] != 0) {
+            if (frame[end] < 0x20 || frame[end] > 0x7e) return null;
+            end++;
+        }
+        if (end == offset) return null;
+        return new String(frame, offset, end - offset, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+
     private GBDeviceEvent[] decodeBladeLights(final byte[] frame) {
         // Do not report a requested state as success. Only accept a complete,
         // checksum-valid state notification from the earbuds.
         if (frame.length != 8 || frame[0] != SOM_BUDS_PLUS
-                || (frame[1] & 0xff) != 4 || frame[2] != 0
+                || (frame[1] & 0xff) != 4 || !Buds3LightDiagnostics.isNotification(frame)
                 || frame[7] != EOM_BUDS_PLUS) {
             LOG.warn("Invalid Buds3 Pro lighting frame");
             return new GBDeviceEvent[0];

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Local protocol checks, using Android stubs without building an APK."""
 from pathlib import Path
-import tempfile, subprocess, re, shutil
+import tempfile, subprocess, re, shutil, json
 repo=Path(__file__).resolve().parents[1]
 main=repo/'app/src/main/java'
 base='nodomain.freeyourgadget.gadgetbridge'
 tmp=Path(tempfile.mkdtemp(prefix='buds3-java-check-'))
+captured=json.loads((repo/'tools/fixtures/buds3-light-capture.json').read_text())
 def put(name,body):
     path=tmp/(name.replace('.','/')+'.java'); path.parent.mkdir(parents=True,exist_ok=True)
+    for key,value in captured.items():
+        body=body.replace('CAPTURED_'+key.upper(),value.replace(' ',''))
     path.write_text('package '+name.rsplit('.',1)[0]+';\n'+body)
 for name in ['activities.devicesettings.DeviceSettingsPreferenceConst','service.devices.galaxy_buds.GalaxyBudsProtocol','service.devices.galaxy_buds.Buds3LightDiagnostics','service.devices.galaxy_buds.GalaxyBudsDeviceSupport']:
     path=Path((base+'.'+name).replace('.','/')+'.java'); dest=tmp/path;dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy(main/path,dest)
@@ -31,7 +34,7 @@ put(base+'.model.DeviceType','public enum DeviceType { GALAXY_BUDS, GALAXY_BUDS_
 put(base+'.model.BatteryState','public enum BatteryState { BATTERY_NORMAL, UNKNOWN }')
 put(base+'.impl.GBDevice','public class GBDevice { public static final int BATTERY_UNKNOWN=-1; public enum State { INITIALIZED } private boolean connected=true; public boolean isConnected(){return connected;} public void setConnected(boolean b){connected=b;} private final '+base+'.model.DeviceType type; public GBDevice('+base+'.model.DeviceType t){type=t;} public '+base+'.model.DeviceType getType(){return type;} public String getAddress(){return "test";} }')
 put(base+'.deviceevents.GBDeviceEvent','public class GBDeviceEvent {}')
-put(base+'.deviceevents.GBDeviceEventVersionInfo','public class GBDeviceEventVersionInfo extends GBDeviceEvent {}')
+put(base+'.deviceevents.GBDeviceEventVersionInfo','public class GBDeviceEventVersionInfo extends GBDeviceEvent { public String fwVersion,fwVersion2,hwVersion; }')
 put(base+'.deviceevents.GBDeviceEventBatteryInfo','public class GBDeviceEventBatteryInfo extends GBDeviceEvent { public int batteryIndex,level; public '+base+'.model.BatteryState state; }')
 put(base+'.deviceevents.GBDeviceEventUpdatePreferences','public class GBDeviceEventUpdatePreferences extends GBDeviceEvent { public final java.util.Map<String,Object> preferences=new java.util.HashMap<>(); public GBDeviceEventUpdatePreferences(String k,Object v){preferences.put(k,v);} public GBDeviceEventUpdatePreferences withPreference(String k,Object v){preferences.put(k,v);return this;} }')
 put(base+'.GBApplication','public class GBApplication { public static final java.util.Map<String,String> values=new java.util.HashMap<>(); public static android.content.SharedPreferences getDeviceSpecificSharedPrefs(String a){return new android.content.SharedPreferences(){ public boolean getBoolean(String k,boolean d){return d;} public int getInt(String k,int d){return d;} public String getString(String k,String d){return values.getOrDefault(k,d);} };} }')
@@ -93,7 +96,7 @@ public class BladeLightsCheck {
   check(p.decodeResponse(Arrays.copyOf(on,7)).length==0,"truncated frame");
   p.resetLightStream();
   check(p.decodeResponse(Arrays.copyOf(on,9)).length==1,"valid frame followed by padding");
-  byte[] ack=on.clone();ack[2]=0x20;check(p.decodeResponse(ack).length==0,"ACK must not prove LED state");
+  byte[] ack=on.clone();ack[2]=0x10;check(p.decodeResponse(ack).length==0,"ACK must not prove LED state");
   check(p.decodeResponse(p.encodeMessage((byte)0x8e,(byte)4)).length==0,"unknown state");
   int[] styles={2,3,1};
   for(int ui=0;ui<3;ui++){
@@ -118,7 +121,7 @@ public class BladeLightsCheck {
   invalid(()->Buds3LightDiagnostics.parsePayload("GG"),"invalid hex rejected");
   invalid(()->Buds3LightDiagnostics.parsePayload("00".repeat(33)),"oversized payload rejected");
   invalid(()->Buds3LightDiagnostics.frame(0x50,new byte[0],0),"reset opcode unavailable");
-  invalid(()->Buds3LightDiagnostics.frame(0x8e,new byte[]{1},0x10),"fragment flag unavailable");
+  invalid(()->Buds3LightDiagnostics.frame(0x8e,new byte[]{1},0x20),"fragment flag unavailable");
   invalid(()->Buds3LightDiagnostics.frame(0x90,new byte[1],0),"wrong touch settings size rejected");
   invalid(()->Buds3LightDiagnostics.frame(0x24,new byte[]{1},0),"firmware reads parameterless");
   var capture=Buds3LightDiagnostics.forDevice("capture");capture.clear();long before=capture.onReportCount();
@@ -168,6 +171,51 @@ public class BladeLightsCheck {
   invalid(()->Buds3LightDiagnostics.frame(0x88,new byte[]{1},0),"wrong manager payload rejected");
   TransactionBuilder.sent.clear();Bundle invalid=request("custom");invalid.putString(Buds3LightDiagnostics.PAYLOAD,"GG");support.onTestNewFunction(invalid);Handler.all();
   check(TransactionBuilder.sent.isEmpty(),"invalid custom packet not queued");
+
+  byte[] capturedOn=HexFormat.of().parseHex("CAPTURED_ON_NOTIFICATION_SEQ1");
+  byte[] capturedOff=HexFormat.of().parseHex("CAPTURED_OFF_NOTIFICATION_SEQ2");
+  byte[] capturedResponse=HexFormat.of().parseHex("CAPTURED_ON_RESPONSE_SEQ2");
+  byte[] capturedResponse3=HexFormat.of().parseHex("CAPTURED_ON_RESPONSE_SEQ3");
+  p.resetLightStream();
+  check(((GBDeviceEventUpdatePreferences)p.decodeResponse(capturedOn)[0]).preferences.get(PREF_GALAXY_BUDS_3_PRO_LIGHTS_STATE).equals(1),"captured manual ON seq1 is a state event");
+  check(((GBDeviceEventUpdatePreferences)p.decodeResponse(capturedOff)[0]).preferences.get(PREF_GALAXY_BUDS_3_PRO_LIGHTS_STATE).equals(0),"captured OFF seq2 is a state event");
+  check(p.decodeResponse(capturedResponse).length==0 && p.decodeResponse(capturedResponse3).length==0,"captured response values are not LED notifications");
+  var actual=Buds3LightDiagnostics.forDevice("captured");
+  actual.received(capturedResponse);actual.received(capturedResponse3);long count=actual.onReportCount();
+  check(actual.report().contains("Last response: id=8E header=D0 seq=3 type=response"),"same-ID responses retained as replies");
+  actual.received(capturedOn);check(actual.onReportCount()==count+1,"capture ON event counted with sequence bits");
+  check(actual.report().contains("Last lighting notification: id=8E header=40 seq=1 type=request/notification"),"manual ON is distinguished from a response");
+  for(int sequence=0;sequence<4;sequence++){
+   byte[] notification=on.clone();notification[2]=(byte)(sequence<<6);
+   check(p.decodeResponse(notification).length==1,"all notification sequence values "+sequence);
+   notification[2]|=0x10;check(p.decodeResponse(notification).length==0,"all response sequence values excluded "+sequence);
+   notification[2]=(byte)((sequence<<6)|0x20);check(p.decodeResponse(notification).length==0,"fragments excluded "+sequence);
+   check(Buds3LightDiagnostics.frame(0x8e,new byte[]{1},(sequence<<6)|0x10)[2]==(byte)((sequence<<6)|0x10),"encoder separates sequence and type "+sequence);
+  }
+  var txOnly=Buds3LightDiagnostics.forDevice("tx-only");txOnly.queued(on,"test");
+  check(!txOnly.report().contains("lighting ON report") && txOnly.report().contains("command candidate"),"TX is never labelled a device state report");
+  byte[] firmware=HexFormat.of().parseHex("CAPTURED_FIRMWARE_SEQ1");
+  GalaxyBudsProtocol firmwareProtocol=new GalaxyBudsProtocol(new GBDevice(DeviceType.GALAXY_BUDS3_PRO));
+  GBDeviceEvent[] version=firmwareProtocol.decodeResponse(firmware);
+  check(version.length==1 && version[0] instanceof GBDeviceEventVersionInfo,"capture firmware event");
+  check(((GBDeviceEventVersionInfo)version[0]).fwVersion.equals("R630XXU0AZG2"),"first firmware decoded from capture");
+  check(((GBDeviceEventVersionInfo)version[0]).fwVersion2.equals("R630XXU0AZG2"),"second firmware decoded from capture");
+  check(((GBDeviceEventVersionInfo)version[0]).hwVersion==null,"firmware decoder does not overwrite hardware model");
+  firmware[2]|=0x10;check(firmwareProtocol.decodeResponse(firmware).length==1,"firmware data can arrive in a response too");
+  firmware[2]|=0x20;check(firmwareProtocol.decodeResponse(firmware).length==0,"fragmented firmware ignored");
+  TransactionBuilder.sent.clear();support.onTestNewFunction(request("on3"));Handler.next();support.onSocketRead(capturedResponse);Handler.all();
+  check(TransactionBuilder.sent.size()==3,"response 00 does not stop an experiment as a state event");
+  TransactionBuilder.sent.clear();support.onTestNewFunction(request("on3"));Handler.next();support.onSocketRead(capturedOn);Handler.all();
+  check(TransactionBuilder.sent.size()==1,"manual ON seq1 stops pending experiment");
+  TransactionBuilder.sent.clear();Bundle rotated=request("on3");rotated.putBoolean(Buds3LightDiagnostics.ROTATE,true);support.onTestNewFunction(rotated);Handler.all();
+  check(TransactionBuilder.sent.get(0)[2]==0 && TransactionBuilder.sent.get(1)[2]==0x40 && (TransactionBuilder.sent.get(2)[2]&255)==0x80,"optional outgoing rotation");
+  TransactionBuilder.sent.clear();support.onTestNewFunction(request("ack_manager_on"));Handler.all();
+  check(TransactionBuilder.sent.size()==5,"ACK manager ON plan has five packets");
+  for(int i=0;i<3;i++)check(TransactionBuilder.sent.get(i)[2]==0x10 && TransactionBuilder.sent.get(i)[4]==0,"basic ACK has response bit and result zero "+i);
+  check((TransactionBuilder.sent.get(0)[3]&255)==0x60 && (TransactionBuilder.sent.get(1)[3]&255)==0x61 && (TransactionBuilder.sent.get(2)[3]&255)==0x68,"ACKs target observed status and firmware IDs");
+  check((TransactionBuilder.sent.get(3)[3]&255)==0x88 && (TransactionBuilder.sent.get(4)[3]&255)==0x8e,"ACK sequence ends with manager then ON");
+  invalid(()->Buds3LightDiagnostics.frame(0x60,new byte[]{0},0),"status probes are response-only");
+  invalid(()->Buds3LightDiagnostics.frame(0x61,new byte[]{1},0x10),"status ACK only accepts zero");
   System.out.println("PASS: "+checks+" checks on actual protocol, capture, stream parser and experiment runner with Android boundary stubs.");
  }
 }

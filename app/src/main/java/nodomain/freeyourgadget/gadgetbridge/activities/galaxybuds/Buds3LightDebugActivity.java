@@ -48,12 +48,15 @@ public class Buds3LightDebugActivity extends AbstractGBActivity {
     private TextView status, capture, preview;
     private EditText payload, repeats, delay, note;
     private Spinner flags, experiment, style;
-    private CheckBox live, stopOn;
+    private CheckBox live, stopOn, rotateSequence;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private String pendingExport;
     private final ActivityResultLauncher<String> saveReport = registerForActivityResult(
             new ActivityResultContracts.CreateDocument("text/plain"), uri -> {
-                if (uri == null || pendingExport == null) return;
+                if (uri == null) return;
+                // The file picker may recreate this activity after rotation.
+                if (pendingExport == null && diagnostics != null) pendingExport = fullReport();
+                if (pendingExport == null) return;
                 try (OutputStream out = getContentResolver().openOutputStream(uri)) {
                     if (out == null) throw new IllegalStateException("Unable to open destination");
                     out.write(pendingExport.getBytes(StandardCharsets.UTF_8));
@@ -106,16 +109,19 @@ public class Buds3LightDebugActivity extends AbstractGBActivity {
 
         final LinearLayout experiments = section("Paced experiments", false);
         text(experiments, "One experiment at a time. Pending steps stop when you leave this screen, disconnect, or cancel. Stop on ON report is optional. Style experiments reapply your current Gadgetbridge touch-control settings. Already queued frames may still be delivered.");
-        experiment = spinner(experiments, new String[]{"Send ON three times", "OFF then ON", "Apply style then ON", "ON then apply style", "OFF, apply style, ON", "Sweep 8E values 00 through 0F", "Full 8E sweep 00 through FF, at least 4 minutes", "Samsung manager identity, then ON", "Other Android manager identity, then ON"});
+        experiment = spinner(experiments, new String[]{"Send ON three times", "OFF then ON", "Apply style then ON", "ON then apply style", "OFF, apply style, ON", "Sweep 8E values 00 through 0F", "Full 8E sweep 00 through FF, at least 4 minutes", "Samsung manager identity, then ON", "Other Android manager identity, then ON", "Basic status ACKs, Samsung manager, then ON"});
         style = spinner(experiments, new String[]{"Blinking", "Fade", "Steady"});
         style.setSelection(Math.max(0, Math.min(2, Integer.parseInt(prefs.getString(DeviceSettingsPreferenceConst.PREF_GALAXY_BUDS_3_PRO_EARBUD_LIGHTS, "0")))));
         stopOn = new CheckBox(this);
         stopOn.setText("Stop pending steps on a new normal ON report");
         stopOn.setChecked(true);
         experiments.addView(stopOn);
+        rotateSequence = new CheckBox(this);
+        rotateSequence.setText("Rotate outgoing top header bits 00/40/80/C0 within this run, experimental");
+        experiments.addView(rotateSequence);
         delay = edit(experiments, "Spacing between frames, ms, 250 to 10000", "1000", true);
         button(experiments, "Run selected experiment", () -> {
-            final String[] actions = {"on3", "off_on", "style_on", "on_style", "off_style_on", "sweep", "sweep_all", "manager_samsung", "manager_other"};
+            final String[] actions = {"on3", "off_on", "style_on", "on_style", "off_style_on", "sweep", "sweep_all", "manager_samsung", "manager_other", "ack_manager_on"};
             final String action = actions[experiment.getSelectedItemPosition()];
             if (action.contains("style")) {
                 prefs.edit().putString(DeviceSettingsPreferenceConst.PREF_GALAXY_BUDS_3_PRO_EARBUD_LIGHTS,
@@ -125,7 +131,7 @@ public class Buds3LightDebugActivity extends AbstractGBActivity {
         });
 
         final LinearLayout editor = section("Custom lighting packet, command 8E", false);
-        text(editor, "Payload may be empty or contain up to 32 hex bytes. The command stays 8E; frame length and CRC are generated automatically. The 20 response-header option is an experiment, not a known on command.");
+        text(editor, "Payload may be empty or contain up to 32 hex bytes. The command stays 8E; frame length and CRC are generated automatically. 10 is the response bit; 20 is fragmentation and is not sent. Top bits 40/80 form a rolling field in the capture; fixed and rotating values are experimental sending options.");
         final Spinner presets = spinner(editor, new String[]{"01", "00", "02", "03", "10", "11", "80", "81", "FF", "01 00", "00 01", "01 01", "empty payload"});
         payload = edit(editor, "Hex payload", prefs.getString(Buds3LightDiagnostics.PAYLOAD, "01"), false);
         button(editor, "Load selected payload", () -> payload.setText(presets.getSelectedItemPosition() == presets.getCount() - 1 ? "" : presets.getSelectedItem().toString()));
@@ -134,7 +140,8 @@ public class Buds3LightDebugActivity extends AbstractGBActivity {
             if (previous == null) toast("No lighting frame has been captured yet");
             else payload.setText(Buds3LightDiagnostics.hex(previous));
         });
-        flags = spinner(editor, new String[]{"00, request / notification format", "20, response format"});
+        flags = spinner(editor, new String[]{"00, request, sequence 0", "40, request, sequence 1", "80, request, sequence 2", "C0, request, sequence 3",
+                "10, response, sequence 0", "50, response, sequence 1", "90, response, sequence 2", "D0, response, sequence 3"});
         repeats = edit(editor, "Repeats, 1 to 16", "1", true);
         preview = text(editor, "Preview the complete packet before sending.");
         preview.setTypeface(Typeface.MONOSPACE);
@@ -143,7 +150,7 @@ public class Buds3LightDebugActivity extends AbstractGBActivity {
             try {
                 Buds3LightDiagnostics.parsePayload(payload.getText().toString());
                 prefs.edit().putString(Buds3LightDiagnostics.PAYLOAD, payload.getText().toString())
-                        .putInt(Buds3LightDiagnostics.FLAGS, flags.getSelectedItemPosition() == 0 ? 0 : 0x20)
+                        .putInt(Buds3LightDiagnostics.FLAGS, selectedHeader())
                         .putInt(Buds3LightDiagnostics.REPEAT, number(repeats, 1, 16)).apply();
                 start("custom");
             } catch (IllegalArgumentException exception) { toast(exception.getMessage()); }
@@ -199,6 +206,7 @@ public class Buds3LightDebugActivity extends AbstractGBActivity {
             request.putInt(Buds3LightDiagnostics.REPEAT, prefs.getInt(Buds3LightDiagnostics.REPEAT, 1));
             request.putInt(Buds3LightDiagnostics.DELAY, spacing);
             request.putInt(Buds3LightDiagnostics.SDK, Build.VERSION.SDK_INT);
+            request.putBoolean(Buds3LightDiagnostics.ROTATE, rotateSequence != null && rotateSequence.isChecked());
             request.putBoolean(Buds3LightDiagnostics.STOP_ON, stopOn == null || stopOn.isChecked());
             GBApplication.deviceService(device).onTestNewFunction(request);
         } catch (IllegalArgumentException exception) { toast(exception.getMessage()); }
@@ -215,10 +223,13 @@ public class Buds3LightDebugActivity extends AbstractGBActivity {
                 + "\nBattery case / left / right: " + device.getBatteryLevel(0) + " / " + device.getBatteryLevel(1) + " / " + device.getBatteryLevel(2)
                 + "\nUnknown firmware or battery values are not inferred. The Bluetooth address is not added; raw device payloads are included.\n";
     }
+    private int selectedHeader() {
+        return new int[]{0x00, 0x40, 0x80, 0xc0, 0x10, 0x50, 0x90, 0xd0}[flags.getSelectedItemPosition()];
+    }
     private void previewFrame() {
         try {
             preview.setText(Buds3LightDiagnostics.hex(Buds3LightDiagnostics.frame(0x8e,
-                    Buds3LightDiagnostics.parsePayload(payload.getText().toString()), flags.getSelectedItemPosition() == 0 ? 0 : 0x20)));
+                    Buds3LightDiagnostics.parsePayload(payload.getText().toString()), selectedHeader())));
         } catch (IllegalArgumentException exception) { toast(exception.getMessage()); }
     }
     private int number(final EditText field, final int min, final int max) {
