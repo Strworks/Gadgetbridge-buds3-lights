@@ -39,6 +39,13 @@ On:  FD 04 00 8E 01 B6 28 DD
 Only the GALAXY_BUDS3_PRO device type can send these actions.
 No light command is persisted or replayed automatically on connection.
 
+Playback sound modes (Intent API)
+A music player such as STR Music can set noise control when playback
+starts or pauses. It is off by default: open the device settings, then
+Developer options, and turn on "Let music players set noise control".
+Supported: Galaxy Buds Pro, Buds2, Buds2 Pro, Buds3 Pro and Buds Live.
+Switching on physical earbuds is not verified by this build.
+
 Debugging update
 The user confirmed Turn off works on physical earbuds. Turn on is still an
 experiment; this update supplies tools to investigate it.

@@ -1304,6 +1304,8 @@
     <string name="pref_summary_low_latency_fw_update">This might help on devices where firmware flashing fails.</string>
     <string name="pref_title_third_party_app_device_settings">Allow 3rd party apps to change settings</string>
     <string name="pref_summary_third_party_app_device_settings">Allow other installed 3rd party apps to set device settings through intents.</string>
+    <string name="intent_api_allow_playback_sound_mode_title">Let music players set noise control</string>
+    <string name="intent_api_allow_playback_sound_mode_summary">Allow media players such as STR Music to switch noise cancelling and ambient sound when playback starts or pauses.</string>
     <string name="pref_title_third_party_app_device_alarms">Allow 3rd party apps to set alarms</string>
     <string name="pref_summary_third_party_app_device_alarms">Allow other installed 3rd party apps to set device alarms through intents.</string>
     <string name="live_activity_steps_history">Steps history</string>

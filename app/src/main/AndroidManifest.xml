@@ -770,6 +770,16 @@
         </receiver>
 
         <receiver
+            android:name=".externalevents.PlaybackSoundModeReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="nodomain.freeyourgadget.gadgetbridge.action.PLAYBACK_SOUND_MODE" />
+                <action android:name="nodomain.freeyourgadget.gadgetbridge.action.SOUND_MODE_STATUS_REQUEST" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".externalevents.AutoStartReceiver"
             android:permission="android.permission.RECEIVE_BOOT_COMPLETED"
             android:exported="false">

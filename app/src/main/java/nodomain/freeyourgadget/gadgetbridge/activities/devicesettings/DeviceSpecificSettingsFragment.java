@@ -84,6 +84,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import nodomain.freeyourgadget.gadgetbridge.externalevents.PlaybackSoundModes;
 import nodomain.freeyourgadget.gadgetbridge.BuildConfig;
 import nodomain.freeyourgadget.gadgetbridge.GBApplication;
 import nodomain.freeyourgadget.gadgetbridge.R;
@@ -1938,6 +1939,9 @@ public class DeviceSpecificSettingsFragment extends AbstractPreferenceFragment i
             }
             if (coordinator.supportsWatchAppMessages(device)) {
                 intentApiSubScreens.add(R.xml.devicesettings_watch_app_messages_third_party_apps);
+            }
+            if (PlaybackSoundModes.supports(device)) {
+                intentApiSubScreens.add(R.xml.devicesettings_playback_sound_mode_third_party_apps);
             }
             deviceSpecificSettings.addRootScreen(
                     DeviceSpecificSettingsScreen.DEVELOPER,
