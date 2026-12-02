@@ -20,18 +20,50 @@ jobs:
         run: |
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/buds3lights.jks"
+      - name: Cache Gradle dependencies and wrapper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties', 'gradle/libs.versions.toml') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+      - name: Cache Gradle build outputs
+        uses: actions/cache@v4
+        with:
+          path: |
+            .gradle
+            app/build/intermediates
+            app/build/generated
+            app/build/kotlin
+            app/build/tmp
+          key: gradle-build-${{ runner.os }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            gradle-build-${{ runner.os }}-${{ github.ref_name }}-
+            gradle-build-${{ runner.os }}-
+      - name: Prepare cache mount points
+        run: |
+          mkdir -p "$HOME/.gradle/caches" "$HOME/.gradle/wrapper"
+          chmod -R a+rwX "$HOME/.gradle" || true
       - name: Build signed APK
         env:
           BUDS3_SIGNING_PASSWORD: ${{ secrets.BUDS3_SIGNING_PASSWORD }}
         run: |
           docker run --rm --entrypoint /bin/bash \
             -v "$GITHUB_WORKSPACE:/workspace" \
+            -v "$HOME/.gradle:/root/.gradle" \
             -v "$RUNNER_TEMP/buds3lights.jks:/signing/buds3lights.jks:ro" \
             -w /workspace \
+            -e GRADLE_USER_HOME=/root/.gradle \
             -e BUDS3_SIGNING_STORE=/signing/buds3lights.jks \
             -e BUDS3_SIGNING_PASSWORD \
             codeberg.org/freeyourgadget/android-fdroid-tools@sha256:344343fcf5ff939842b4ea36597a693f036dbe4c6fea787b8c97263877edf8ed \
-            -c 'git config --global --add safe.directory /workspace; ./gradlew --no-daemon --max-workers=2 :app:assembleMainlineNightly -Pbuds3LightsBuild -x test -x lint --stacktrace'
+            -c 'git config --global --add safe.directory /workspace; ./gradlew --no-daemon --max-workers=2 --build-cache :app:assembleMainlineNightly -Pbuds3LightsBuild -x test -x lint --stacktrace'
+      - name: Restore cache ownership on runner
+        if: always()
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/.gradle" "$GITHUB_WORKSPACE/.gradle" "$GITHUB_WORKSPACE/app/build" 2>/dev/null || true
       - name: Prepare release assets
         run: |
           mkdir -p dist
