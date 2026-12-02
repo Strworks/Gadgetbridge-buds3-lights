@@ -105,7 +105,7 @@ public final class GalaxyBudsFotaManager {
     /**
      * Encode a raw SPP frame. Length encoding mirrors {@link GalaxyBudsProtocol}:
      * the 16-bit little-endian length field carries {@code payload + 3} in its
-     * low 10 bits; bit 15 (i.e. bit 7 of the high byte) marks a response frame.
+     * low 10 bits; bit 12 (i.e. bit 4 of the high byte, 0x10) marks a response frame.
      */
     public static byte[] encodeFrame(final byte msgId, final byte[] payload, final boolean isResponse) {
         final int payloadLen = payload == null ? 0 : payload.length;
@@ -119,7 +119,7 @@ public final class GalaxyBudsFotaManager {
         int p = 0;
         out[p++] = SOM_BUDS_PLUS;
         out[p++] = (byte) (contentLen & 0xff);
-        out[p++] = (byte) (((contentLen >> 8) & 0x03) | (isResponse ? 0x80 : 0x00));
+        out[p++] = (byte) (((contentLen >> 8) & 0x03) | (isResponse ? 0x10 : 0x00));
         out[p++] = msgId;
         if (payloadLen > 0) {
             System.arraycopy(payload, 0, out, p, payloadLen);

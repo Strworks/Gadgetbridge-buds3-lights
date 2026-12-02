@@ -78,8 +78,8 @@ public class GalaxyBudsFrameTest {
         assertEquals((byte) 0x01, last[5]);
         assertEquals((byte) 0x00, last[6]);
         assertEquals((byte) 0x00, last[7]);
-        // Response frame → bit 15 of length (bit 7 of the high byte) is set.
-        assertEquals(0x80, last[2] & 0x80);
+        // Response frame → bit 12 of length (0x10 in the high byte) is set.
+        assertEquals(0x10, last[2] & 0x10);
 
         final byte[] notLast = GalaxyBudsFotaManager.encodeDownloadData(0x100, chunk, false);
         // Bit 31 of the header is set when more fragments follow.

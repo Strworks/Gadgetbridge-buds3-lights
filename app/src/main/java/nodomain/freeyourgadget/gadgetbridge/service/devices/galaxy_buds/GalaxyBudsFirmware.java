@@ -21,17 +21,19 @@ import java.util.regex.Pattern;
 /**
  * Parser for a Samsung Galaxy Buds {@code FOTA_*.bin} firmware image.
  *
- * <p>Layout, verified against ThePBone/GalaxyBudsClient's {@code FirmwareBinary.cs}:
+ * <p>Layout (all little-endian), matching ThePBone/GalaxyBudsClient's
+ * {@code FirmwareBinary.cs} / {@code FirmwareSegment.cs}:
  * <pre>
- *   u32 magic               = 0xCAFECAFE (LE)
+ *   u32 magic               = 0xCAFECAFE
  *   u32 totalSize
  *   u32 segmentsCount
- *   repeat segmentsCount of {
- *       u8  id
- *       u32 size
+ *   repeat segmentsCount of {   (segment table, 16 bytes per entry)
+ *       u32 id
  *       u32 crc32
- *       u8[size] data
+ *       u32 dataOffset          (absolute file offset of the segment data)
+ *       u32 size
  *   }
+ *   ...segment data...
  *   u32 trailingCrc32       (last 4 bytes of the file)
  * </pre>
  */
@@ -94,23 +96,24 @@ public final class GalaxyBudsFirmware {
         if (segmentsCount <= 0 || segmentsCount > 64) {
             throw new ParseException("implausible segment count " + segmentsCount);
         }
-        final List<Segment> segments = new ArrayList<>(segmentsCount);
-        int cursor = 12;
-        for (int i = 0; i < segmentsCount; i++) {
-            if (cursor + 9 > data.length) {
-                throw new ParseException("segment header truncated at offset " + cursor);
-            }
-            final int id = data[cursor] & 0xff;
-            final int size = buf.getInt(cursor + 1);
-            final int crc = buf.getInt(cursor + 5);
-            if (size < 0 || cursor + 9 + size > data.length) {
-                throw new ParseException("segment " + id + " exceeds file size");
-            }
-            segments.add(new Segment(id, size, crc, cursor + 9));
-            cursor += 9 + size;
+        final int tableStart = 12;
+        final long tableEnd = tableStart + 16L * segmentsCount;
+        final int dataLimit = data.length - 4; // exclude trailing CRC32
+        if (tableEnd > dataLimit) {
+            throw new ParseException("segment table truncated");
         }
-        if (cursor + 4 > data.length) {
-            throw new ParseException("trailing CRC32 missing");
+        final List<Segment> segments = new ArrayList<>(segmentsCount);
+        for (int i = 0; i < segmentsCount; i++) {
+            final int entry = tableStart + 16 * i;
+            final int id = buf.getInt(entry);
+            final int crc = buf.getInt(entry + 4);
+            final long offset = buf.getInt(entry + 8) & 0xffffffffL;
+            final long size = buf.getInt(entry + 12) & 0xffffffffL;
+            if (offset < tableEnd || offset + size > dataLimit) {
+                throw new ParseException("segment " + id + " (offset " + offset + ", size "
+                        + size + ") lies outside the file data area");
+            }
+            segments.add(new Segment(id, (int) size, crc, (int) offset));
         }
         final int trailingCrc = buf.getInt(data.length - 4);
         final String buildName = scanBuildName(data);
