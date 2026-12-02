@@ -18,150 +18,94 @@ package nodomain.freeyourgadget.gadgetbridge.service.devices.galaxy_buds;
 
 import static nodomain.freeyourgadget.gadgetbridge.util.CheckSums.crc16_ccitt;
 
-import java.io.ByteArrayOutputStream;
-import java.nio.charset.StandardCharsets;
-
 /**
- * Samsung Galaxy Buds "Universal" SPP firmware-over-the-air (FOTA) helper.
+ * Samsung Galaxy Buds "Universal" SPP firmware-over-the-air (FOTA) encoders
+ * and decoders.
  *
  * <p>Framing is the standard Buds+ SPP envelope:
  * {@code FD | len(16-bit LE, bit15=response) | msgId | payload | crc16-XMODEM | DD}.
  *
- * <p>Opcodes verified against ThePBone/GalaxyBudsClient's {@code SppMessageEnums.cs}
- * and this fork's own {@link GalaxyBudsProtocol}:
+ * <p>Message IDs match {@code SppMessageEnums.cs} in ThePBone/GalaxyBudsClient:
  * <ul>
- *   <li>{@code 0x30 FOTA_SESSION} — host announces size, chunk size, and filename.</li>
- *   <li>{@code 0x31 FOTA_CONTROL} — buds pace the download (ack/nak/retry/offset).</li>
- *   <li>{@code 0x32 FOTA_DOWNLOAD_DATA} — host streams chunks.</li>
- *   <li>{@code 0x33 FOTA_UPDATE} — host commits; buds reboot and validate.</li>
- *   <li>{@code 0x34 FOTA_RESULT} — buds report success/failure after update.</li>
+ *   <li>{@code 0xB9 FOTA_RESULT} — buds report success/failure after update.</li>
+ *   <li>{@code 0xBB FOTA_OPEN} — host sends the firmware's SerializeTable to start.</li>
+ *   <li>{@code 0xBC FOTA_CONTROL} — SendMtu / ReadyToDownload exchange.</li>
+ *   <li>{@code 0xBD FOTA_DOWNLOAD_DATA} — host streams chunks.</li>
+ *   <li>{@code 0xBE FOTA_UPDATE} — buds report flashing percent / state change.</li>
  * </ul>
- *
- * <p>This class only encodes/decodes individual frames. Wiring the state machine into
- * Gadgetbridge's {@code InstallHandler} progress UI is intentionally left for a
- * follow-up change, because the exact Buds2 Pro FOTA_CONTROL payload layout has not
- * yet been confirmed against a live SPP capture. Shipping encoders in a testable
- * form lets that verification happen without code churn.
  */
 public final class GalaxyBudsFotaManager {
 
-    public static final byte MSG_FOTA_SESSION       = (byte) 0x30;
-    public static final byte MSG_FOTA_CONTROL       = (byte) 0x31;
-    public static final byte MSG_FOTA_DOWNLOAD_DATA = (byte) 0x32;
-    public static final byte MSG_FOTA_UPDATE        = (byte) 0x33;
-    public static final byte MSG_FOTA_RESULT        = (byte) 0x34;
+    public static final byte MSG_FOTA_RESULT        = (byte) 0xB9;
+    public static final byte MSG_FOTA_OPEN          = (byte) 0xBB;
+    public static final byte MSG_FOTA_CONTROL       = (byte) 0xBC;
+    public static final byte MSG_FOTA_DOWNLOAD_DATA = (byte) 0xBD;
+    public static final byte MSG_FOTA_UPDATE        = (byte) 0xBE;
+
+    public static final byte CONTROL_ID_SEND_MTU          = 0x00;
+    public static final byte CONTROL_ID_READY_TO_DOWNLOAD = 0x01;
+
+    public static final byte UPDATE_ID_PERCENT      = 0x00;
+    public static final byte UPDATE_ID_STATE_CHANGE = 0x01;
+
+    public static final int MAX_MTU = 650;
 
     private static final byte SOM_BUDS_PLUS = (byte) 0xFD;
     private static final byte EOM_BUDS_PLUS = (byte) 0xDD;
 
-    public static final int DEFAULT_CHUNK_SIZE = 240;
-
     private GalaxyBudsFotaManager() {}
 
     /**
-     * Build a FOTA_SESSION start request announcing the upcoming transfer.
-     *
-     * @param totalSize   firmware size in bytes
-     * @param chunkSize   bytes per FOTA_DOWNLOAD_DATA frame
-     * @param displayName human-readable name (ASCII, truncated at 48 bytes)
+     * Encode FOTA_OPEN with the firmware table body produced by
+     * {@link FirmwareBinary#serializeTable()}. Sent as a <em>request</em>.
      */
-    public static byte[] encodeSessionStart(final long totalSize, final int chunkSize, final String displayName) {
-        if (totalSize < 0 || totalSize > 0xFFFFFFFFL) {
-            throw new IllegalArgumentException("fota size out of range");
-        }
-        if (chunkSize <= 0 || chunkSize > 1024) {
-            throw new IllegalArgumentException("fota chunk size out of range");
-        }
-        final byte[] name = displayName == null ? new byte[0]
-                : displayName.getBytes(StandardCharsets.US_ASCII);
-        final int nameLen = Math.min(name.length, 48);
-        final ByteArrayOutputStream body = new ByteArrayOutputStream();
-        // Layout (host->buds), aligned with GalaxyBudsClient's FOTA_SESSION:
-        //   u8 action (1 = start)
-        //   u32 total size, little-endian
-        //   u16 chunk size, little-endian
-        //   u8 name length
-        //   name bytes (ASCII, no terminator)
-        body.write(0x01);
-        body.write((int) (totalSize & 0xff));
-        body.write((int) ((totalSize >> 8) & 0xff));
-        body.write((int) ((totalSize >> 16) & 0xff));
-        body.write((int) ((totalSize >> 24) & 0xff));
-        body.write(chunkSize & 0xff);
-        body.write((chunkSize >> 8) & 0xff);
-        body.write(nameLen);
-        body.write(name, 0, nameLen);
-        return encodeFrame(MSG_FOTA_SESSION, body.toByteArray(), false);
+    public static byte[] encodeOpen(final byte[] serializeTable) {
+        return encodeFrame(MSG_FOTA_OPEN, serializeTable, false);
     }
 
-    /** Cancel an in-progress session (payload = 0x00). */
-    public static byte[] encodeSessionCancel() {
-        return encodeFrame(MSG_FOTA_SESSION, new byte[]{0x00}, false);
+    /** Reply to the buds' FOTA_CONTROL with the same id and parameter. Response frame. */
+    public static byte[] encodeControlReply(final byte controlId, final short parameter) {
+        final byte[] body = new byte[]{
+                controlId,
+                (byte) (parameter & 0xff),
+                (byte) ((parameter >> 8) & 0xff)
+        };
+        return encodeFrame(MSG_FOTA_CONTROL, body, true);
     }
 
     /**
-     * Build a FOTA_DOWNLOAD_DATA frame.
-     *
-     * @param offset   byte offset into the firmware (u32 LE)
-     * @param data     chunk payload
+     * Encode a FOTA_DOWNLOAD_DATA chunk. The 4-byte header carries the offset
+     * (low 31 bits) and, in bit 31, whether this is NOT the last fragment
+     * (GalaxyBudsClient: {@code isLastFragment ? i : i | int.MinValue}).
      */
-    public static byte[] encodeDownloadData(final long offset, final byte[] data) {
-        if (data == null || data.length == 0) throw new IllegalArgumentException("empty chunk");
-        final byte[] body = new byte[4 + data.length];
-        body[0] = (byte) (offset & 0xff);
-        body[1] = (byte) ((offset >> 8) & 0xff);
-        body[2] = (byte) ((offset >> 16) & 0xff);
-        body[3] = (byte) ((offset >> 24) & 0xff);
-        System.arraycopy(data, 0, body, 4, data.length);
-        return encodeFrame(MSG_FOTA_DOWNLOAD_DATA, body, false);
+    public static byte[] encodeDownloadData(final int offset, final byte[] chunk, final boolean isLastFragment) {
+        if (chunk == null) throw new IllegalArgumentException("null chunk");
+        if (offset < 0) throw new IllegalArgumentException("negative offset");
+        int header = offset & 0x7FFFFFFF;
+        if (!isLastFragment) header |= 0x80000000;
+        final byte[] body = new byte[4 + chunk.length];
+        body[0] = (byte) (header & 0xff);
+        body[1] = (byte) ((header >> 8) & 0xff);
+        body[2] = (byte) ((header >> 16) & 0xff);
+        body[3] = (byte) ((header >> 24) & 0xff);
+        System.arraycopy(chunk, 0, body, 4, chunk.length);
+        return encodeFrame(MSG_FOTA_DOWNLOAD_DATA, body, true);
     }
 
-    /** Finalize the session: host tells buds to validate and apply the image. */
-    public static byte[] encodeUpdateCommit() {
-        return encodeFrame(MSG_FOTA_UPDATE, new byte[]{0x01}, false);
+    /** Acknowledge a FOTA_UPDATE state notification. GalaxyBudsClient sends {@code [0x01]}. */
+    public static byte[] encodeUpdateAck() {
+        return encodeFrame(MSG_FOTA_UPDATE, new byte[]{0x01}, true);
     }
 
-    /**
-     * Decode a FOTA_CONTROL frame from the earbuds. Expected payload: at least one
-     * status byte, followed by the last successfully-received offset (u32 LE).
-     *
-     * <p>Returns {@code null} if the frame is not a FOTA_CONTROL message or is
-     * malformed.
-     */
-    public static FotaControl decodeControl(final byte[] frame) {
-        if (frame == null || frame.length < 6) return null;
-        if (frame[0] != SOM_BUDS_PLUS || frame[frame.length - 1] != EOM_BUDS_PLUS) return null;
-        if (frame[3] != MSG_FOTA_CONTROL) return null;
-        final int payloadStart = 4;
-        final int payloadEnd = frame.length - 3; // exclude crc(2) + eom(1)
-        if (payloadEnd <= payloadStart) return null;
-        final int status = frame[payloadStart] & 0xff;
-        long offset = -1;
-        if (payloadEnd - payloadStart >= 5) {
-            offset = ((long) (frame[payloadStart + 1] & 0xff))
-                    | (((long) (frame[payloadStart + 2] & 0xff)) << 8)
-                    | (((long) (frame[payloadStart + 3] & 0xff)) << 16)
-                    | (((long) (frame[payloadStart + 4] & 0xff)) << 24);
-        }
-        return new FotaControl(status, offset);
-    }
-
-    public static final class FotaControl {
-        /** 0 = continue/ack, 1 = retry from {@link #lastOffset}, 2 = abort. */
-        public final int status;
-        /** Last successfully-received offset, or -1 when the frame omits it. */
-        public final long lastOffset;
-
-        public FotaControl(final int status, final long lastOffset) {
-            this.status = status;
-            this.lastOffset = lastOffset;
-        }
+    /** Acknowledge FOTA_RESULT. */
+    public static byte[] encodeResultAck() {
+        return encodeFrame(MSG_FOTA_RESULT, new byte[]{0x01}, true);
     }
 
     /**
      * Encode a raw SPP frame. Length encoding mirrors {@link GalaxyBudsProtocol}:
      * the 16-bit little-endian length field carries {@code payload + 3} in its
-     * low 10 bits; the high bit is set for a response frame.
+     * low 10 bits; bit 15 (i.e. bit 7 of the high byte) marks a response frame.
      */
     public static byte[] encodeFrame(final byte msgId, final byte[] payload, final boolean isResponse) {
         final int payloadLen = payload == null ? 0 : payload.length;
@@ -185,5 +129,107 @@ public final class GalaxyBudsFotaManager {
         out[p++] = (byte) ((crc >> 8) & 0xff);
         out[p]   = EOM_BUDS_PLUS;
         return out;
+    }
+
+    // ---------- Decoders ----------
+
+    /** Payload layout of a FOTA_OPEN session response. */
+    public static final class Session {
+        public final int resultCode;
+        public Session(final int resultCode) { this.resultCode = resultCode; }
+    }
+
+    /** Payload layout of an incoming FOTA_CONTROL frame. */
+    public static final class Control {
+        public final byte controlId;
+        /** For {@code SendMtu}, the proposed MTU. For {@code ReadyToDownload}, the segment id. */
+        public final short parameter;
+        public Control(final byte controlId, final short parameter) {
+            this.controlId = controlId;
+            this.parameter = parameter;
+        }
+    }
+
+    /** Payload layout of an incoming FOTA_DOWNLOAD_DATA request from the buds. */
+    public static final class DownloadRequest {
+        /** True if the device reports a NAK and wants a retransmit. */
+        public final boolean nak;
+        /** Resume offset within the current segment. */
+        public final long receivedOffset;
+        /** Number of MTU-sized packets the device wants next. */
+        public final int requestPacketNumber;
+        public DownloadRequest(final boolean nak, final long receivedOffset, final int requestPacketNumber) {
+            this.nak = nak;
+            this.receivedOffset = receivedOffset;
+            this.requestPacketNumber = requestPacketNumber;
+        }
+    }
+
+    /** Payload layout of an incoming FOTA_UPDATE frame. */
+    public static final class Update {
+        public final byte updateId;
+        public final int percent;
+        public final byte state;
+        public final byte resultCode;
+        public Update(final byte updateId, final int percent, final byte state, final byte resultCode) {
+            this.updateId = updateId;
+            this.percent = percent;
+            this.state = state;
+            this.resultCode = resultCode;
+        }
+    }
+
+    /** Payload layout of an incoming FOTA_RESULT frame. */
+    public static final class Result {
+        public final byte result;
+        public final byte errorCode;
+        public Result(final byte result, final byte errorCode) {
+            this.result = result;
+            this.errorCode = errorCode;
+        }
+    }
+
+    public static Session decodeSession(final byte[] payload) {
+        if (payload == null || payload.length < 1) return null;
+        return new Session(payload[0] & 0xff);
+    }
+
+    public static Control decodeControl(final byte[] payload) {
+        if (payload == null || payload.length < 1) return null;
+        final byte controlId = payload[0];
+        short parameter = 0;
+        if (payload.length >= 3) {
+            parameter = (short) ((payload[1] & 0xff) | ((payload[2] & 0xff) << 8));
+        }
+        return new Control(controlId, parameter);
+    }
+
+    public static DownloadRequest decodeDownload(final byte[] payload) {
+        if (payload == null || payload.length < 5) return null;
+        final boolean nak = (payload[3] & 0x80) != 0;
+        final long offset = ((long) (payload[0] & 0xff))
+                | (((long) (payload[1] & 0xff)) << 8)
+                | (((long) (payload[2] & 0xff)) << 16)
+                | (((long) (payload[3] & 0x7f)) << 24);
+        final int packets = payload[4] & 0xff;
+        return new DownloadRequest(nak, offset, packets);
+    }
+
+    public static Update decodeUpdate(final byte[] payload) {
+        if (payload == null || payload.length < 3) return null;
+        final byte id = payload[0];
+        int percent = 0;
+        byte state = 0;
+        if (id == UPDATE_ID_PERCENT) {
+            percent = payload[1] & 0xff;
+        } else if (id == UPDATE_ID_STATE_CHANGE) {
+            state = payload[1];
+        }
+        return new Update(id, percent, state, payload[2]);
+    }
+
+    public static Result decodeResult(final byte[] payload) {
+        if (payload == null || payload.length < 2) return null;
+        return new Result(payload[0], payload[1]);
     }
 }

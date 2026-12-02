@@ -20,4 +20,10 @@
     <string name="galaxy_buds_3_pro_lights_side_right">Right only</string>
     <string name="galaxy_buds_2_pro_blade_lights">Blade lights (hardware-dependent)</string>
     <string name="galaxy_buds_2_pro_blade_lights_summary">The Buds2 Pro has no blade LEDs. Controls are kept here for firmware patches that add them; sending to a stock device is a safe no-op.</string>
+    <string name="galaxy_buds_firmware_segments_summary">%1$d segments · %2$d bytes</string>
+    <string name="galaxy_buds_firmware_ready_to_install">Ready to install %1$s. The transfer streams the image over the standard SPP FOTA opcodes; the earbuds reboot and apply it themselves.</string>
+    <string name="galaxy_buds_firmware_transferring">Transferring firmware…</string>
+    <string name="galaxy_buds_firmware_applying">Earbuds are applying the firmware</string>
+    <string name="galaxy_buds_firmware_finished">Firmware transfer complete</string>
+    <string name="galaxy_buds_firmware_failed">Firmware transfer failed: %1$s</string>
 </resources>
