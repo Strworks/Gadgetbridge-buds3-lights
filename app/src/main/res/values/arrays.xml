@@ -3795,6 +3795,18 @@
         <item>2</item>
     </string-array>
 
+    <string-array name="galaxy_buds_3_pro_lights_side_options">
+        <item>@string/galaxy_buds_3_pro_lights_side_both</item>
+        <item>@string/galaxy_buds_3_pro_lights_side_left</item>
+        <item>@string/galaxy_buds_3_pro_lights_side_right</item>
+    </string-array>
+
+    <string-array name="galaxy_buds_3_pro_lights_side_values">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+    </string-array>
+
     <string-array name="galaxy_pro_voice_detect_duration_options">
         <item>@string/pref_voice_detect_duration_5</item>
         <item>@string/pref_voice_detect_duration_10</item>
