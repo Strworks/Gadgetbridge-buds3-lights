@@ -64,6 +64,26 @@ public class GalaxyBudsProtocol extends GBDeviceProtocol {
     private boolean isFirstExchange = true;
     private final Buds3LightDiagnostics.Stream buds3Stream = new Buds3LightDiagnostics.Stream();
 
+    /**
+     * Listener invoked for every parsed frame whose message id is a FOTA opcode
+     * (0xB9 / 0xBB / 0xBC / 0xBD / 0xBE). The device support installs this to run
+     * a firmware transfer without reshaping the general packet pipeline.
+     */
+    public interface FotaFrameListener {
+        void onFotaFrame(byte[] frame);
+    }
+
+    private FotaFrameListener fotaListener;
+
+    public void setFotaFrameListener(final FotaFrameListener listener) {
+        this.fotaListener = listener;
+    }
+
+    private static boolean isFotaMsgId(final byte id) {
+        final int v = id & 0xff;
+        return v == 0xB9 || v == 0xBB || v == 0xBC || v == 0xBD || v == 0xBE;
+    }
+
     //incoming
     private static final byte battery_status = (byte) 0x60;
 
@@ -191,6 +211,16 @@ public class GalaxyBudsProtocol extends GBDeviceProtocol {
         for (byte[] frame : buds3Stream.accept(responseData, diagnostics::invalid)) {
             diagnostics.received(frame);
             try {
+                if (isFotaMsgId(frame[3])) {
+                    final FotaFrameListener listener = fotaListener;
+                    if (listener != null) {
+                        listener.onFotaFrame(frame);
+                    } else {
+                        LOG.debug("FOTA frame received with no session active: msgId=0x{}",
+                                Integer.toHexString(frame[3] & 0xff));
+                    }
+                    continue;
+                }
                 final GBDeviceEvent[] decoded = frame[3] == buds3_lighting_sync
                         ? decodeBladeLights(frame) : (frame[3] & 255) == 0x68
                         ? decodeBuds3Firmware(frame) : decodePacket(frame);

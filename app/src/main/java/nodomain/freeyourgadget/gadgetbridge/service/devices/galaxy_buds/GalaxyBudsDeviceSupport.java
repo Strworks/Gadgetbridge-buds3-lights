@@ -16,19 +16,27 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package nodomain.freeyourgadget.gadgetbridge.service.devices.galaxy_buds;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.UUID;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Bundle;
+import androidx.annotation.NonNull;
+import nodomain.freeyourgadget.gadgetbridge.R;
 import nodomain.freeyourgadget.gadgetbridge.activities.devicesettings.DeviceSettingsPreferenceConst;
 
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
 import nodomain.freeyourgadget.gadgetbridge.model.DeviceType;
 import nodomain.freeyourgadget.gadgetbridge.service.btbr.TransactionBuilder;
 import nodomain.freeyourgadget.gadgetbridge.service.serial.AbstractHeadphoneSerialDeviceSupportV2;
+import nodomain.freeyourgadget.gadgetbridge.util.GB;
 
 public class GalaxyBudsDeviceSupport extends AbstractHeadphoneSerialDeviceSupportV2<GalaxyBudsProtocol> {
     private final Handler debugHandler = new Handler(Looper.getMainLooper());
@@ -36,6 +44,7 @@ public class GalaxyBudsDeviceSupport extends AbstractHeadphoneSerialDeviceSuppor
     private volatile boolean debugRunning;
     private volatile long experimentOnReports;
     private volatile boolean stopOnReport = true;
+    private volatile GalaxyBudsFotaSession fotaSession;
 
     private Buds3LightDiagnostics diagnostics() {
         return Buds3LightDiagnostics.forDevice(getDevice().getAddress());
@@ -184,6 +193,203 @@ public class GalaxyBudsDeviceSupport extends AbstractHeadphoneSerialDeviceSuppor
     public void dispose() {
         cancelExperiment("Stopped because support was disposed");
         super.dispose();
+    }
+
+    @Override
+    public void onInstallApp(final Uri uri, @NonNull final Bundle options) {
+        final DeviceType dt = getDevice().getType();
+        if (dt != DeviceType.GALAXY_BUDS2_PRO && dt != DeviceType.GALAXY_BUDS3_PRO) {
+            super.onInstallApp(uri, options);
+            return;
+        }
+        if (!getDevice().isConnected()) {
+            GB.updateInstallNotification(getContext().getString(R.string.device_not_connected),
+                    false, 0, getContext());
+            return;
+        }
+        if (fotaSession != null) {
+            GB.updateInstallNotification(getContext().getString(R.string.galaxy_buds_firmware_failed,
+                    "another transfer is in progress"), false, 0, getContext());
+            return;
+        }
+
+        final byte[] bytes;
+        try (InputStream in = getContext().getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("ContentResolver returned null stream");
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+            final byte[] buf = new byte[32 * 1024];
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                out.write(buf, 0, n);
+            }
+            bytes = out.toByteArray();
+        } catch (final IOException e) {
+            GB.updateInstallNotification(getContext().getString(R.string.galaxy_buds_firmware_failed,
+                    e.getMessage()), false, 0, getContext());
+            return;
+        }
+
+        final GalaxyBudsFirmware firmware;
+        try {
+            firmware = GalaxyBudsFirmware.parse(bytes);
+        } catch (final GalaxyBudsFirmware.ParseException e) {
+            GB.updateInstallNotification(getContext().getString(R.string.galaxy_buds_firmware_failed,
+                    e.getMessage()), false, 0, getContext());
+            return;
+        }
+
+        fotaSession = new GalaxyBudsFotaSession(firmware);
+        mDeviceProtocol.setFotaFrameListener(fotaSession);
+        fotaSession.start();
+    }
+
+    private void endFotaSession(final GalaxyBudsFotaSession session) {
+        if (fotaSession == session) {
+            fotaSession = null;
+            mDeviceProtocol.setFotaFrameListener(null);
+        }
+    }
+
+    private void writeFotaFrame(final byte[] frame) {
+        if (frame == null) return;
+        final TransactionBuilder builder = createTransactionBuilder("Buds FOTA");
+        builder.write(frame);
+        builder.queue();
+    }
+
+    private final class GalaxyBudsFotaSession implements GalaxyBudsProtocol.FotaFrameListener {
+        private final GalaxyBudsFirmware firmware;
+        private int mtu;
+        private int currentSegment;
+        private long currentOffset;
+        private boolean inProgress;
+
+        GalaxyBudsFotaSession(final GalaxyBudsFirmware firmware) {
+            this.firmware = firmware;
+        }
+
+        void start() {
+            inProgress = true;
+            GB.updateInstallNotification(getContext().getString(R.string.galaxy_buds_firmware_transferring),
+                    true, 0, getContext());
+            writeFotaFrame(GalaxyBudsFotaManager.encodeOpen(firmware.serializeTable()));
+        }
+
+        @Override
+        public void onFotaFrame(final byte[] frame) {
+            if (!inProgress) return;
+            final int msg = frame[3] & 0xff;
+            // Payload runs from frame[4] to frame[len-3] (crc(2) + eom(1)).
+            final byte[] payload = Arrays.copyOfRange(frame, 4, frame.length - 3);
+            switch (msg) {
+                case 0xBB: // FOTA_OPEN session result
+                    handleSession(GalaxyBudsFotaManager.decodeSession(payload));
+                    break;
+                case 0xBC: // FOTA_CONTROL
+                    handleControl(GalaxyBudsFotaManager.decodeControl(payload));
+                    break;
+                case 0xBD: // FOTA_DOWNLOAD_DATA request
+                    handleDownload(GalaxyBudsFotaManager.decodeDownload(payload));
+                    break;
+                case 0xBE: // FOTA_UPDATE
+                    handleUpdate(GalaxyBudsFotaManager.decodeUpdate(payload));
+                    break;
+                case 0xB9: // FOTA_RESULT
+                    handleResult(GalaxyBudsFotaManager.decodeResult(payload));
+                    break;
+                default:
+                    break;
+            }
+        }
+
+        private void handleSession(final GalaxyBudsFotaManager.Session session) {
+            if (session == null || session.resultCode != 0) {
+                fail("session result " + (session == null ? "null" : session.resultCode));
+            }
+        }
+
+        private void handleControl(final GalaxyBudsFotaManager.Control control) {
+            if (control == null) { fail("malformed FOTA_CONTROL"); return; }
+            if (control.controlId == GalaxyBudsFotaManager.CONTROL_ID_SEND_MTU) {
+                mtu = Math.min(control.parameter & 0xffff, GalaxyBudsFotaManager.MAX_MTU);
+                writeFotaFrame(GalaxyBudsFotaManager.encodeControlReply(
+                        GalaxyBudsFotaManager.CONTROL_ID_SEND_MTU, (short) mtu));
+            } else if (control.controlId == GalaxyBudsFotaManager.CONTROL_ID_READY_TO_DOWNLOAD) {
+                currentSegment = control.parameter & 0xffff;
+                currentOffset = 0;
+                writeFotaFrame(GalaxyBudsFotaManager.encodeControlReply(
+                        GalaxyBudsFotaManager.CONTROL_ID_READY_TO_DOWNLOAD, (short) currentSegment));
+            }
+        }
+
+        private void handleDownload(final GalaxyBudsFotaManager.DownloadRequest req) {
+            if (req == null) { fail("malformed FOTA_DOWNLOAD_DATA"); return; }
+            if (req.nak) {
+                fail("device reported NAK at offset " + req.receivedOffset);
+                return;
+            }
+            final GalaxyBudsFirmware.Segment seg = firmware.getSegment(currentSegment);
+            if (seg == null) { fail("unknown segment " + currentSegment); return; }
+
+            int offset = (int) req.receivedOffset;
+            final int packets = Math.max(1, req.requestPacketNumber);
+            final int chunkSize = Math.max(16, mtu > 0 ? mtu : 240);
+            for (int i = 0; i < packets; i++) {
+                if (offset >= seg.size) break;
+                final int remaining = seg.size - offset;
+                final int take = Math.min(chunkSize, remaining);
+                final boolean last = (offset + take) >= seg.size;
+                final byte[] slice = firmware.segmentBytes(seg.id, offset, take);
+                writeFotaFrame(GalaxyBudsFotaManager.encodeDownloadData(offset, slice, last));
+                offset += take;
+            }
+            currentOffset = offset;
+        }
+
+        private void handleUpdate(final GalaxyBudsFotaManager.Update update) {
+            if (update == null) return;
+            if (update.updateId == GalaxyBudsFotaManager.UPDATE_ID_PERCENT) {
+                GB.updateInstallNotification(
+                        getContext().getString(R.string.galaxy_buds_firmware_transferring),
+                        true, update.percent, getContext());
+            } else if (update.updateId == GalaxyBudsFotaManager.UPDATE_ID_STATE_CHANGE) {
+                writeFotaFrame(GalaxyBudsFotaManager.encodeUpdateAck());
+                if (update.state == 0) {
+                    finish();
+                } else {
+                    fail("update state " + (update.state & 0xff)
+                            + " result " + (update.resultCode & 0xff));
+                }
+            }
+        }
+
+        private void handleResult(final GalaxyBudsFotaManager.Result result) {
+            if (result == null) return;
+            writeFotaFrame(GalaxyBudsFotaManager.encodeResultAck());
+            if (result.result == 0) {
+                finish();
+            } else {
+                fail("FOTA_RESULT error " + (result.errorCode & 0xff));
+            }
+        }
+
+        private void finish() {
+            if (!inProgress) return;
+            inProgress = false;
+            GB.updateInstallNotification(
+                    getContext().getString(R.string.galaxy_buds_firmware_finished),
+                    false, 100, getContext());
+            endFotaSession(this);
+        }
+
+        private void fail(final String reason) {
+            if (!inProgress) return;
+            inProgress = false;
+            GB.updateInstallNotification(
+                    getContext().getString(R.string.galaxy_buds_firmware_failed, reason),
+                    false, 0, getContext());
+            endFotaSession(this);
+        }
     }
 
     @Override

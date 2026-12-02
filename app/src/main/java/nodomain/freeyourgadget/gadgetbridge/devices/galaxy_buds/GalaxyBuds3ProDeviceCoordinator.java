@@ -16,10 +16,18 @@
     along with this program.  If not, see <https://www.gnu.org/licenses/>. */
 package nodomain.freeyourgadget.gadgetbridge.devices.galaxy_buds;
 
+import android.content.Context;
+import android.net.Uri;
+import android.os.Bundle;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import java.util.regex.Pattern;
 
 import nodomain.freeyourgadget.gadgetbridge.R;
 import nodomain.freeyourgadget.gadgetbridge.activities.devicesettings.DeviceSpecificSettingsCustomizer;
+import nodomain.freeyourgadget.gadgetbridge.devices.InstallHandler;
 
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
 import nodomain.freeyourgadget.gadgetbridge.model.BatteryConfig;
@@ -63,5 +71,18 @@ public class GalaxyBuds3ProDeviceCoordinator extends GalaxyBudsGenericCoordinato
     @Override
     public int getDefaultIconResource() {
         return R.drawable.ic_device_galaxy_buds_3_pro;
+    }
+
+    @Override
+    public boolean supportsFlashing(@NonNull final GBDevice device) {
+        return true;
+    }
+
+    @Nullable
+    @Override
+    public InstallHandler findInstallHandler(final Uri uri, @NonNull final Bundle options,
+                                             @NonNull final Context context) {
+        final GalaxyBudsInstallHandler handler = new GalaxyBudsInstallHandler(uri, context);
+        return handler.isValid() ? handler : null;
     }
 }
