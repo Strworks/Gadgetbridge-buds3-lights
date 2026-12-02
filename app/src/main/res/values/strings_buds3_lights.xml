@@ -18,8 +18,6 @@
     <string name="galaxy_buds_3_pro_lights_side_both">Both earbuds</string>
     <string name="galaxy_buds_3_pro_lights_side_left">Left only</string>
     <string name="galaxy_buds_3_pro_lights_side_right">Right only</string>
-    <string name="galaxy_buds_2_pro_firmware_title">Install firmware (experimental)</string>
-    <string name="galaxy_buds_2_pro_firmware_summary">Select a Samsung Galaxy Buds2 Pro .bin firmware with Install → Install. The Universal SPP FOTA sequence is scaffolded in this build but is not yet wired to the Install UI. Verify your target firmware off-device before flashing.</string>
     <string name="galaxy_buds_2_pro_blade_lights">Blade lights (hardware-dependent)</string>
     <string name="galaxy_buds_2_pro_blade_lights_summary">The Buds2 Pro has no blade LEDs. Controls are kept here for firmware patches that add them; sending to a stock device is a safe no-op.</string>
 </resources>

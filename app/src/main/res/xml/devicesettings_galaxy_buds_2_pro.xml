@@ -2,12 +2,6 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceScreen
-        android:icon="@drawable/ic_firmware"
-        android:key="prefs_galaxy_buds_2_pro_firmware"
-        android:persistent="false"
-        android:title="@string/galaxy_buds_2_pro_firmware_title"
-        android:summary="@string/galaxy_buds_2_pro_firmware_summary" />
-    <PreferenceScreen
         android:icon="@drawable/ic_led_color"
         android:key="prefs_galaxy_buds_2_pro_blade_lights"
         android:persistent="false"
