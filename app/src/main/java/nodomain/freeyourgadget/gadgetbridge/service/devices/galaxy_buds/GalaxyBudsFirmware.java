@@ -155,7 +155,7 @@ public final class GalaxyBudsFirmware {
     public byte[] segmentBytes(final int id, final int offset, final int length) {
         final Segment s = getSegment(id);
         if (s == null) throw new IllegalArgumentException("no segment " + id);
-        if (offset < 0 || offset + length > s.size) {
+        if (offset < 0 || length < 0 || (long) offset + length > s.size) {
             throw new IllegalArgumentException("chunk out of range");
         }
         final byte[] out = new byte[length];

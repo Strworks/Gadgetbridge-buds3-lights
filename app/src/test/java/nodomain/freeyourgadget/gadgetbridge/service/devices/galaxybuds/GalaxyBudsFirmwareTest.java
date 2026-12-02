@@ -12,7 +12,12 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 
+import org.junit.Assume;
 import org.junit.Test;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.util.Arrays;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -120,5 +125,24 @@ public class GalaxyBudsFirmwareTest {
     @Test(expected = GalaxyBudsFirmware.ParseException.class)
     public void rejectsSegmentOffsetInsideTable() throws Exception {
         GalaxyBudsFirmware.parse(buildImage(GalaxyBudsFirmware.MAGIC_FOTA, 4, SEG_B.length));
+    }
+
+    @Test(expected = GalaxyBudsFirmware.ParseException.class)
+    public void rejectsTruncatedSegmentTable() throws Exception {
+        // Cut the image inside the second table entry.
+        GalaxyBudsFirmware.parse(Arrays.copyOf(validImage(), 12 + 16 + 8));
+    }
+
+    @Test
+    public void parsesRealImageIfPresent() throws Exception {
+        final File f = new File("/mnt/FastestBig/rea/r510/build/FOTA_R510XXU0AZD9_test.bin");
+        Assume.assumeTrue("real FOTA image not available", f.isFile());
+        final GalaxyBudsFirmware fw = GalaxyBudsFirmware.parse(Files.readAllBytes(f.toPath()));
+        assertEquals(1, fw.getSegmentsCount());
+        final GalaxyBudsFirmware.Segment s = fw.getSegment(6);
+        assertEquals(6, s.id);
+        assertEquals(0xC90DC1F5, s.crc32);
+        assertEquals(28, s.dataOffset);
+        assertEquals(6407716, s.size);
     }
 }
