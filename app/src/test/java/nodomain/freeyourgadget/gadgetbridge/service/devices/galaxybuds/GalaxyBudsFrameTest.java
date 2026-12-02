@@ -59,8 +59,8 @@ public class GalaxyBudsFrameTest {
                 (byte) 0xAA, (byte) 0xBB, (byte) 0xCC, (byte) 0xDD // crc32
         };
         final byte[] frame = GalaxyBudsFotaManager.encodeOpen(body);
-        // Frame = FD | len_lo len_hi | 0xBB | body(14) | crc(2) | DD = 20 bytes.
-        assertEquals(20, frame.length);
+        // Frame = FD | len_lo len_hi | 0xBB | body(14) | crc(2) | DD = 21 bytes.
+        assertEquals(21, frame.length);
         assertEquals((byte) 0xFD, frame[0]);
         assertEquals((byte) 0xDD, frame[frame.length - 1]);
         assertEquals(GalaxyBudsFotaManager.MSG_FOTA_OPEN, frame[3]);
