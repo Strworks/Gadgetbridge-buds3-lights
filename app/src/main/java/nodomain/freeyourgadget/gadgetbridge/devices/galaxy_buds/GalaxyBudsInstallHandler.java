@@ -104,7 +104,7 @@ public class GalaxyBudsInstallHandler implements InstallHandler {
 
         final GenericItem fwItem = new GenericItem();
         final String buildName = firmware.getBuildName();
-        fwItem.setName(buildName != null ? buildName : context.getString(R.string.galaxy_buds_2_pro_firmware_title));
+        fwItem.setName(buildName != null ? buildName : "Galaxy Buds firmware");
         fwItem.setDetails(context.getString(
                 R.string.galaxy_buds_firmware_segments_summary,
                 firmware.getSegmentsCount(),
