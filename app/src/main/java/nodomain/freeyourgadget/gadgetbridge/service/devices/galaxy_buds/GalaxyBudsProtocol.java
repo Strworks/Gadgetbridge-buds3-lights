@@ -433,11 +433,12 @@ public class GalaxyBudsProtocol extends GBDeviceProtocol {
             if (!on) {
                 return encodeMessage(buds3_lighting_sync, (byte) 0);
             }
-            // Payload hint: bit 0 is Samsung's on/off (1 = on), the upper nibble carries
-            // the "which side" hint (0 = both, 1 = left only, 2 = right only).
-            // When side = 0 (default), the payload is 0x01 — byte-for-byte identical to
-            // the stock command. Stock firmware ignores the upper nibble; a custom-firmware
-            // patch consumes it. Safe no-op on stock.
+            // Payload hint for a side-aware firmware patch. Byte 0 is Samsung's on/off
+            // (1 = on). Byte 1 is the "which side" hint: 0 = both, 1 = left only,
+            // 2 = right only. Stock firmware ignores byte 1; a custom firmware patch
+            // consumes it. When the user keeps the default (both) we send the original
+            // one-byte payload byte-for-byte identical to the stock command, so stock
+            // devices remain a safe no-op.
             final SharedPreferences sidePrefs = GBApplication.getDeviceSpecificSharedPrefs(getDevice().getAddress());
             int side;
             try {
@@ -447,8 +448,10 @@ public class GalaxyBudsProtocol extends GBDeviceProtocol {
                 side = 0;
             }
             if (side < 0 || side > 2) side = 0;
-            final byte payload = (byte) (0x01 | ((side & 0x0f) << 4));
-            return encodeMessage(buds3_lighting_sync, payload);
+            if (side == 0) {
+                return encodeMessage(buds3_lighting_sync, (byte) 1);
+            }
+            return encodeMessage(buds3_lighting_sync, (byte) 1, (byte) side);
         }
 
         SharedPreferences prefs = GBApplication.getDeviceSpecificSharedPrefs(getDevice().getAddress());
