@@ -1,6 +1,37 @@
 <?xml version="1.0" encoding="utf-8"?>
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceScreen
+        android:icon="@drawable/ic_firmware"
+        android:key="prefs_galaxy_buds_2_pro_firmware"
+        android:persistent="false"
+        android:title="@string/galaxy_buds_2_pro_firmware_title"
+        android:summary="@string/galaxy_buds_2_pro_firmware_summary" />
+    <PreferenceScreen
+        android:icon="@drawable/ic_led_color"
+        android:key="prefs_galaxy_buds_2_pro_blade_lights"
+        android:persistent="false"
+        android:title="@string/galaxy_buds_2_pro_blade_lights"
+        android:summary="@string/galaxy_buds_2_pro_blade_lights_summary">
+        <Preference
+            android:key="pref_galaxy_buds_3_pro_lights_on"
+            android:persistent="false"
+            android:title="@string/galaxy_buds_3_pro_lights_on"
+            android:summary="@string/galaxy_buds_3_pro_lights_on_summary" />
+        <Preference
+            android:key="pref_galaxy_buds_3_pro_lights_off"
+            android:persistent="false"
+            android:title="@string/galaxy_buds_3_pro_lights_off"
+            android:summary="@string/galaxy_buds_3_pro_lights_off_summary" />
+        <ListPreference
+            android:defaultValue="0"
+            android:entries="@array/galaxy_buds_3_pro_lights_side_options"
+            android:entryValues="@array/galaxy_buds_3_pro_lights_side_values"
+            android:key="pref_galaxy_buds_3_pro_lights_side"
+            app:useSimpleSummaryProvider="true"
+            android:title="@string/galaxy_buds_3_pro_lights_side"
+            android:summary="@string/galaxy_buds_3_pro_lights_side_summary" />
+    </PreferenceScreen>
     <ListPreference
         android:defaultValue="0"
         android:entries="@array/galaxy_pro_noise_controls_options"

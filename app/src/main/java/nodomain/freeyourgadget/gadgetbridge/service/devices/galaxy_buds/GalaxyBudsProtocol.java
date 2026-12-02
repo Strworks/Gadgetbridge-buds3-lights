@@ -181,7 +181,8 @@ public class GalaxyBudsProtocol extends GBDeviceProtocol {
 
     @Override
     public GBDeviceEvent[] decodeResponse(byte[] responseData) {
-        if (getDevice().getType() != DeviceType.GALAXY_BUDS3_PRO) {
+        final DeviceType dt = getDevice().getType();
+        if (dt != DeviceType.GALAXY_BUDS3_PRO && dt != DeviceType.GALAXY_BUDS2_PRO) {
             return decodePacket(responseData);
         }
         final Buds3LightDiagnostics diagnostics = Buds3LightDiagnostics.forDevice(getDevice().getAddress());
@@ -424,11 +425,30 @@ public class GalaxyBudsProtocol extends GBDeviceProtocol {
 
         if (DeviceSettingsPreferenceConst.PREF_GALAXY_BUDS_3_PRO_LIGHTS_ON.equals(config)
                 || DeviceSettingsPreferenceConst.PREF_GALAXY_BUDS_3_PRO_LIGHTS_OFF.equals(config)) {
-            if (getDevice().getType() != DeviceType.GALAXY_BUDS3_PRO) {
+            final DeviceType t = getDevice().getType();
+            if (t != DeviceType.GALAXY_BUDS3_PRO && t != DeviceType.GALAXY_BUDS2_PRO) {
                 return null;
             }
             final boolean on = DeviceSettingsPreferenceConst.PREF_GALAXY_BUDS_3_PRO_LIGHTS_ON.equals(config);
-            return encodeMessage(buds3_lighting_sync, on ? (byte) 1 : (byte) 0);
+            if (!on) {
+                return encodeMessage(buds3_lighting_sync, (byte) 0);
+            }
+            // Payload hint: bit 0 is Samsung's on/off (1 = on), the upper nibble carries
+            // the "which side" hint (0 = both, 1 = left only, 2 = right only).
+            // When side = 0 (default), the payload is 0x01 — byte-for-byte identical to
+            // the stock command. Stock firmware ignores the upper nibble; a custom-firmware
+            // patch consumes it. Safe no-op on stock.
+            final SharedPreferences sidePrefs = GBApplication.getDeviceSpecificSharedPrefs(getDevice().getAddress());
+            int side;
+            try {
+                side = Integer.parseInt(sidePrefs.getString(
+                        DeviceSettingsPreferenceConst.PREF_GALAXY_BUDS_3_PRO_LIGHTS_SIDE, "0"));
+            } catch (NumberFormatException e) {
+                side = 0;
+            }
+            if (side < 0 || side > 2) side = 0;
+            final byte payload = (byte) (0x01 | ((side & 0x0f) << 4));
+            return encodeMessage(buds3_lighting_sync, payload);
         }
 
         SharedPreferences prefs = GBApplication.getDeviceSpecificSharedPrefs(getDevice().getAddress());

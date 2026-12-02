@@ -490,7 +490,11 @@ public class DeviceSettingsPreferenceConst {
     public static final String PREF_GALAXY_BUDS_3_PRO_LIGHTS_OFF = "pref_galaxy_buds_3_pro_lights_off";
     public static final String PREF_GALAXY_BUDS_3_PRO_LIGHTS_STATE = "pref_galaxy_buds_3_pro_lights_state";
     public static final String PREF_GALAXY_BUDS_3_PRO_LIGHTS_STATE_TIME = "pref_galaxy_buds_3_pro_lights_state_time";
-    
+    // Blade-lights "which side" hint, consumed by a custom firmware patch.
+    // Values: "0" = both, "1" = left only, "2" = right only. Stock firmware ignores it.
+    public static final String PREF_GALAXY_BUDS_3_PRO_LIGHTS_SIDE = "pref_galaxy_buds_3_pro_lights_side";
+
+
     // Galaxy Buds3 Pro checkbox-based noise control switching (left earbud)
     public static final String PREF_GALAXY_BUDS_TOUCH_LEFT_SWITCH_ANC="pref_galaxy_buds_touch_left_switch_anc";
     public static final String PREF_GALAXY_BUDS_TOUCH_LEFT_SWITCH_AMBIENT="pref_galaxy_buds_touch_left_switch_ambient";
