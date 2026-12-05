@@ -285,6 +285,9 @@ public class DeviceCommunicationService extends Service implements SharedPrefere
                 } else if (subject == GBDevice.DeviceUpdateSubject.DEVICE_STATE && (device.getState() == GBDevice.State.SCANNED)) {
                     sendDeviceAPIBroadcast(device.getAddress(), API_LEGACY_ACTION_DEVICE_SCANNED);
                 }
+                if (subject == GBDevice.DeviceUpdateSubject.DEVICE_STATE && !device.isInitialized()) {
+                    PlaybackSoundModes.onDeviceDisconnected(DeviceCommunicationService.this, device);
+                }
             } else if (BLEScanService.EVENT_DEVICE_FOUND.equals(action)) {
                 String deviceAddress = intent.getStringExtra(BLEScanService.EXTRA_DEVICE_ADDRESS);
 

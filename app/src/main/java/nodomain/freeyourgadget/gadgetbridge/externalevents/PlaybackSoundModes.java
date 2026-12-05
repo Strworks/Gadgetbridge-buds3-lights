@@ -31,13 +31,19 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 import nodomain.freeyourgadget.gadgetbridge.BuildConfig;
 import nodomain.freeyourgadget.gadgetbridge.GBApplication;
+import nodomain.freeyourgadget.gadgetbridge.R;
 import nodomain.freeyourgadget.gadgetbridge.activities.devicesettings.DeviceSettingsPreferenceConst;
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
+import nodomain.freeyourgadget.gadgetbridge.model.BatteryConfig;
+import nodomain.freeyourgadget.gadgetbridge.model.BatteryState;
 
 /// Sound modes (noise control) that a media player asks for while it plays
 /// or pauses, for example active noise cancelling during music and ambient
@@ -55,8 +61,17 @@ import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
 ///  * {@link #ACTION_STATUS_REQUEST}: extra {@code reply_to}.
 ///  * {@link #ACTION_STATUS} is sent back to {@code reply_to} after both, and
 ///    whenever an allowed device connects, so the player can send its current
-///    state again. Extras: {@code protocol}, {@code reason} ({@code request},
-///    {@code applied}, {@code connected}), {@code devices} (JSON array).
+///    state again. It is also sent when an allowed device disconnects or its
+///    battery changes, so a player's home screen widget stays current.
+///    Extras: {@code protocol}, {@code reason} ({@code request},
+///    {@code applied}, {@code connected}, {@code disconnected},
+///    {@code battery}), {@code devices} (JSON array). An allowed, connected
+///    device lists {@code batteries}: objects with {@code kind} ({@code left},
+///    {@code right}, {@code case} or {@code battery}), {@code level} (0-100)
+///    and {@code charging}.
+///
+/// The {@code state} {@code manual} means the user picked the mode in the
+/// player (for example a widget button) rather than playback changing it.
 public final class PlaybackSoundModes {
     private static final Logger LOG = LoggerFactory.getLogger(PlaybackSoundModes.class);
 
@@ -140,6 +155,10 @@ public final class PlaybackSoundModes {
             return null;
         }
     }
+
+    /// The batteries last reported per device address, so unchanged
+    /// battery events send nothing.
+    private static final Map<String, String> SENT_BATTERIES = Collections.synchronizedMap(new HashMap<>());
 
     private PlaybackSoundModes() {
     }
@@ -241,6 +260,11 @@ public final class PlaybackSoundModes {
                     final Mode current = mapping.current(
                             GBApplication.getDeviceSpecificSharedPrefs(device.getAddress()));
                     if (current != null) json.put("mode", current.wire());
+                    if (device.isInitialized()) {
+                        final JSONArray batteries = batteries(device);
+                        json.put("batteries", batteries);
+                        SENT_BATTERIES.put(device.getAddress(), batteries.toString());
+                    }
                 }
                 devices.put(json);
             } catch (final JSONException e) {
@@ -264,5 +288,58 @@ public final class PlaybackSoundModes {
         if (replyTo == null) return;
         LOG.info("Asking {} for its playback state for {}", replyTo, device.getAliasOrName());
         sendStatus(context, replyTo, "connected");
+    }
+
+    /// Called when a device disconnected, so the player shows it is gone.
+    public static void onDeviceDisconnected(@NonNull final Context context, @NonNull final GBDevice device) {
+        if (!supports(device) || !allowed(device)) return;
+        if (SENT_BATTERIES.remove(device.getAddress()) == null) return;
+        final String replyTo = GBApplication.getPrefs().getPreferences().getString(PREF_REPLY_TO, null);
+        if (replyTo == null) return;
+        sendStatus(context, replyTo, "disconnected");
+    }
+
+    /// Called after a battery event; sends the status when a level or the
+    /// charging state changed since the player heard it.
+    public static void onBatteryChanged(@NonNull final Context context, @NonNull final GBDevice device) {
+        if (!device.isInitialized() || !supports(device) || !allowed(device)) return;
+        final String replyTo = GBApplication.getPrefs().getPreferences().getString(PREF_REPLY_TO, null);
+        if (replyTo == null) return;
+        final String batteries;
+        try {
+            batteries = batteries(device).toString();
+        } catch (final JSONException e) {
+            return;
+        }
+        if (batteries.equals(SENT_BATTERIES.get(device.getAddress()))) return;
+        sendStatus(context, replyTo, "battery");
+    }
+
+    @NonNull
+    private static JSONArray batteries(@NonNull final GBDevice device) throws JSONException {
+        final JSONArray batteries = new JSONArray();
+        final BatteryConfig[] configs = device.getDeviceCoordinator().getBatteryConfig(device);
+        if (configs == null) return batteries;
+        for (final BatteryConfig config : configs) {
+            final int index = config.getBatteryIndex();
+            final int level = device.getBatteryLevel(index);
+            if (level == GBDevice.BATTERY_UNKNOWN) continue;
+            final BatteryState state = device.getBatteryState(index);
+            final JSONObject battery = new JSONObject();
+            battery.put("kind", batteryKind(config.getBatteryLabel()));
+            battery.put("level", level);
+            battery.put("charging", state == BatteryState.BATTERY_CHARGING
+                    || state == BatteryState.BATTERY_CHARGING_FULL);
+            batteries.put(battery);
+        }
+        return batteries;
+    }
+
+    @NonNull
+    private static String batteryKind(final int label) {
+        if (label == R.string.left_earbud) return "left";
+        if (label == R.string.right_earbud) return "right";
+        if (label == R.string.battery_case) return "case";
+        return "battery";
     }
 }

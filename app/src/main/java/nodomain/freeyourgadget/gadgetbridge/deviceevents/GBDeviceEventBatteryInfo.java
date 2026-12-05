@@ -48,6 +48,7 @@ import nodomain.freeyourgadget.gadgetbridge.devices.BatteryVoltageSampleProvider
 import nodomain.freeyourgadget.gadgetbridge.entities.BatteryLevel;
 import nodomain.freeyourgadget.gadgetbridge.entities.BatteryVoltageSample;
 import nodomain.freeyourgadget.gadgetbridge.entities.DaoSession;
+import nodomain.freeyourgadget.gadgetbridge.externalevents.PlaybackSoundModes;
 import nodomain.freeyourgadget.gadgetbridge.impl.GBDevice;
 import nodomain.freeyourgadget.gadgetbridge.model.BatteryConfig;
 import nodomain.freeyourgadget.gadgetbridge.model.BatteryState;
@@ -143,6 +144,7 @@ public class GBDeviceEventBatteryInfo extends GBDeviceEvent {
         }
 
         device.sendDeviceUpdateIntent(context);
+        PlaybackSoundModes.onBatteryChanged(context, device);
     }
 
     private static void removeIfNoBatteryNotifying(final Context context,
